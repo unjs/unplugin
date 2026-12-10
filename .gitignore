@@ -9,6 +9,8 @@ temp
 .eslintcache
 .agents
 .claude
+.grok
+skills
 
 # docs
 docs/showcase/*.md

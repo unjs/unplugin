@@ -22,63 +22,63 @@ allowBuilds:
 
 catalogs:
   agentic:
-    '@antfu/skills': ^0.1.2
-    skills: ^1.7.4
+    '@antfu/skills': ^0.1.4
+    skills: ^1.10.1
   dev:
     '@antfu/eslint-config': ^10.0.0
     '@antfu/ni': ^30.6.0
     '@arethetypeswrong/core': ^0.18.5
-    '@types/node': ^26.6.5
+    '@types/node': ^26.6.11
     '@types/picomatch': ^4.0.3
     '@typescript/native-preview': 7.0.0-dev.20260707.2
-    ansis: ^4.4.0
+    ansis: ^4.5.0
     bumpp: ^12.3.0
-    eslint: ^10.13.0
+    eslint: ^10.16.0
     eslint-plugin-format: ^2.0.1
-    lint-staged: ^17.6.0
+    lint-staged: ^17.7.0
     publint: ^0.3.25
     simple-git-hooks: ^2.14.0
-    tsdown: ^0.23.2
+    tsdown: ^0.23.9
     typescript: ~6.0.3
     unplugin-unused: ^0.6.0
 
   docs:
     '@iconify-json/ri': ^1.2.10
-    '@shikijs/vitepress-twoslash': ^4.5.0
+    '@shikijs/vitepress-twoslash': ^4.6.1
     case-police: ^2.2.1
     consola: ^3.4.2
     markdown-it: ^15.0.3
     markdown-it-github-alerts: ^1.0.1
     ofetch: ^1.5.1
-    unocss: ^66.11.0
+    unocss: ^66.14.0
     unplugin-icons: ^24.0.0
     unplugin-vue-components: ^32.1.0
     vitepress: 2.0.0-alpha.15
-    vitepress-plugin-group-icons: ^1.8.1
-    vue: ^3.5.44
-    vue-tsc: ^3.3.13
+    vitepress-plugin-group-icons: ^1.8.2
+    vue: ^3.5.47
+    vue-tsc: ^3.4.1
 
   peer:
-    '@farmfe/core': ^1.7.11
-    '@rsbuild/core': ^2.2.14
-    '@rspack/core': ^2.2.9
-    bun-types-no-globals: ^1.4.4
+    '@farmfe/core': ^2.0.2
+    '@rsbuild/core': ^2.3.10
+    '@rspack/core': ^2.3.7
+    bun-types-no-globals: ^1.4.5
     esbuild: ^0.28.2
-    rolldown: ^1.2.15
-    rollup: ^4.65.0
+    rolldown: ^1.4.0
+    rollup: ^4.70.2
     unloader: ^0.10.1
-    vite: ^8.3.5
-    webpack: ^5.112.2
+    vite: ^8.4.2
+    webpack: ^5.113.0
 
   prod:
     '@jridgewell/remapping': ^2.3.5
-    '@rolldown/pluginutils': ^1.0.1
+    '@rolldown/pluginutils': ^1.1.2
     picomatch: ^4.0.7
     webpack-virtual-modules: ^0.6.2
 
   test:
-    '@farmfe/cli': ^1.0.5
-    '@rspack/cli': ^2.2.9
-    magic-string: ^1.4.3
-    vitest: ^5.0.5
-    webpack-cli: ^7.2.3
+    '@farmfe/cli': ^2.0.0
+    '@rspack/cli': ^2.3.7
+    magic-string: ^1.4.5
+    vitest: ^5.1.2
+    webpack-cli: ^7.3.3
