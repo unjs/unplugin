@@ -30,7 +30,6 @@ catalogs:
     '@arethetypeswrong/core': ^0.18.5
     '@types/node': ^26.6.11
     '@types/picomatch': ^4.0.3
-    '@typescript/native-preview': 7.0.0-dev.20260707.2
     ansis: ^4.5.0
     bumpp: ^12.3.0
     eslint: ^10.16.0
@@ -39,6 +38,7 @@ catalogs:
     publint: ^0.3.25
     simple-git-hooks: ^2.14.0
     tsdown: ^0.23.9
+    tsrs: ^7.1.0-rc.3
     typescript: ~6.0.3
     unplugin-unused: ^0.6.0
 

@@ -138,7 +138,7 @@ describe('toFarmPlugin', () => {
     await farmPlugin.updateModules?.executor(
       {
         paths: [
-          ['test-path', 'change'],
+          ['test-path', 'added'],
         ],
       },
       {} as any,
