@@ -1,5 +1,5 @@
 import type { CompilationContext } from '@farmfe/core'
-import type { UnpluginBuildContext, UnpluginContext } from '../types'
+import type { UnpluginBuildContext, UnpluginContext, UnpluginMessage } from '../types'
 import { Buffer } from 'node:buffer'
 import { extname } from 'node:path'
 import { parse } from '../utils/parse'
@@ -36,15 +36,21 @@ export function createFarmContext(
   }
 }
 
+function normalizeMessage(message: string | UnpluginMessage): string {
+  if (typeof message === 'string')
+    return message
+  if (typeof message?.message === 'string')
+    return message.message
+  return String(message)
+}
+
 export function unpluginContext(context: CompilationContext): UnpluginContext {
   return {
-    error: (error: any) =>
-      context!.error(typeof error === 'string'
-        ? new Error(error)
-        : error),
-    warn: (error: any) =>
-      context!.warn(typeof error === 'string'
-        ? new Error(error)
-        : error),
+    error: (error) => {
+      context.error(normalizeMessage(error))
+    },
+    warn: (message) => {
+      context.warn(normalizeMessage(message))
+    },
   }
 }
