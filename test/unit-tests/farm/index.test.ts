@@ -1,5 +1,9 @@
 import type { UnpluginOptions } from '../../../src/types'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { createCompiler, resolveConfig } from '@farmfe/core'
+import { createUnplugin } from 'unplugin'
 import { describe, expect, it, vi } from 'vitest'
 import { getFarmPlugin, toFarmPlugin } from '../../../src/farm/index'
 
@@ -293,6 +297,105 @@ describe('toFarmPlugin', () => {
         {} as any,
       )
       expect(result).toMatchObject({ resolvedPath: 'resolved-id', sideEffects: true })
+    }
+  })
+
+  it('resolveId resolves relative importer against Farm root and preserves custom configResolved', async () => {
+    const resolveIdMock = vi.fn(() => null)
+    const userConfigResolved = vi.fn()
+    const farmRoot = path.resolve('/custom/farm/root')
+
+    const plugin = getFarmPlugin(() => ({
+      name: 'test-plugin',
+      resolveId: resolveIdMock,
+      farm: {
+        configResolved: userConfigResolved,
+      },
+    }))({})
+
+    const resolvedConfig = { root: farmRoot } as any
+    await plugin.configResolved?.(resolvedConfig)
+    expect(userConfigResolved).toHaveBeenCalledTimes(1)
+    expect(userConfigResolved).toHaveBeenCalledWith(resolvedConfig)
+
+    await plugin.resolve?.executor(
+      { source: './sibling.js', importer: 'src/nested/entry.js', kind: 'import' },
+      {} as any,
+    )
+
+    expect(resolveIdMock).toHaveBeenCalledWith(
+      './sibling.js',
+      path.resolve(farmRoot, 'src/nested/entry.js'),
+      { isEntry: false },
+    )
+  })
+
+  it('resolveId falls back to compilation.root when config.root is unset', async () => {
+    const resolveIdMock = vi.fn(() => null)
+    const farmRoot = path.resolve('/custom/compilation/root')
+    const farmPlugin = toFarmPlugin({
+      name: 'test-plugin',
+      resolveId: resolveIdMock,
+    })
+
+    await farmPlugin.configResolved?.({
+      compilation: { root: farmRoot },
+    } as any)
+    await farmPlugin.resolve?.executor(
+      { source: './sibling.js', importer: 'src/entry.js', kind: 'import' },
+      {} as any,
+    )
+
+    expect(resolveIdMock).toHaveBeenCalledWith(
+      './sibling.js',
+      path.resolve(farmRoot, 'src/entry.js'),
+      { isEntry: false },
+    )
+  })
+
+  it('resolves importer relative to Farm root during a real Farm build when root differs from cwd', async () => {
+    const tempBase = realpathSync(mkdtempSync(path.join(tmpdir(), 'unplugin-farm-root-')))
+    const appRoot = path.join(tempBase, 'app')
+    const nestedDir = path.join(appRoot, 'src', 'nested')
+    const entry = path.join(nestedDir, 'entry.js')
+    const sibling = path.join(nestedDir, 'sibling.js')
+
+    mkdirSync(nestedDir, { recursive: true })
+    writeFileSync(entry, `export { msg } from 'rel:./sibling.js'\n`)
+    writeFileSync(sibling, `export const msg = 'ok'\n`)
+
+    try {
+      const seenImporters: Array<string | undefined> = []
+      const plugin = createUnplugin(() => ({
+        name: 'importer-relative',
+        enforce: 'pre',
+        resolveId(id, importer) {
+          if (!id.startsWith('rel:'))
+            return null
+          seenImporters.push(importer)
+          return path.resolve(path.dirname(importer!), id.slice(4))
+        },
+      }))
+
+      const config = await resolveConfig({
+        root: appRoot,
+        plugins: [
+          plugin.farm(),
+        ],
+        compilation: {
+          input: { index: entry },
+          output: {
+            path: path.join(appRoot, 'dist'),
+          },
+          persistentCache: false,
+        },
+      }, 'build', 'production')
+      const compiler = createCompiler(config)
+      await expect(compiler.compile()).resolves.toBeUndefined()
+      expect(seenImporters).toEqual([entry])
+    }
+    finally {
+      rmSync(tempBase, { recursive: true, force: true })
     }
   })
 })
