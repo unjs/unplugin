@@ -50,8 +50,12 @@ export function getFarmPlugin<
 
     const plugins = rawPlugins.map((rawPlugin) => {
       const plugin = toFarmPlugin(rawPlugin, userOptions as Record<string, any>) as JsPlugin
-      if (rawPlugin.farm)
+      if (rawPlugin.farm) {
+        const configResolved = plugin.configResolved
         Object.assign(plugin, rawPlugin.farm)
+        if (configResolved)
+          plugin.configResolved = configResolved
+      }
 
       return plugin
     })
@@ -86,6 +90,15 @@ export function toFarmPlugin(plugin: UnpluginOptions, options?: Record<string, a
   }
 
   if (plugin.resolveId) {
+    let root: string | undefined
+    const userConfigResolved = farmPlugin.configResolved
+    farmPlugin.configResolved = (config) => {
+      const resolvedRoot = config?.root || config?.compilation?.root
+      if (resolvedRoot)
+        root = path.resolve(resolvedRoot)
+      return userConfigResolved?.call(farmPlugin, config)
+    }
+
     const _resolveId = plugin.resolveId
     let filters = []
     if (options)
@@ -100,7 +113,9 @@ export function toFarmPlugin(plugin: UnpluginOptions, options?: Record<string, a
       },
       async executor(params: PluginResolveHookParam, context: CompilationContext) {
         const importer = params.importer
-          ? path.resolve(params.importer)
+          ? root
+            ? path.resolve(root, params.importer)
+            : path.resolve(params.importer)
           : undefined
         const id = decodeStr(params.source)
 
