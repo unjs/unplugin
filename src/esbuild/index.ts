@@ -340,11 +340,11 @@ function buildSetup() {
             watchFiles: mixedContext.getWatchFiles(),
           }
 
-          let contents: string
+          let contents: string | undefined
           if (typeof result === 'string') {
             contents = result
           }
-          else if (typeof result === 'object' && result !== null) {
+          else if (typeof result === 'object' && result !== null && result.code != null) {
             const map = typeof result.map === 'string'
               ? JSON.parse(result.map)
               : result.map as SourceMap
@@ -352,9 +352,9 @@ function buildSetup() {
               ? processCodeWithSourceMap(map, result.code)
               : result.code
           }
-          else {
+
+          if (contents == null)
             return metadata
-          }
 
           return {
             ...metadata,

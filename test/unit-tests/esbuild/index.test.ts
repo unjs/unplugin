@@ -1,7 +1,7 @@
 import type { Plugin } from 'esbuild'
 import fs from 'node:fs'
 import { resolve } from 'node:path'
-import { build } from 'esbuild'
+import { build, context } from 'esbuild'
 import { describe, expect, it, vi } from 'vitest'
 import { createUnplugin } from '../../../src/index'
 
@@ -74,7 +74,7 @@ describe('esbuild getContents with browser:false stubbed module', () => {
 describe('esbuild hook results and filters', () => {
   const dir = resolve(__dirname, 'fixtures/empty-result')
 
-  function buildWith(plugins: Plugin[], entry = 'entry.js') {
+  function buildWith(plugins: Plugin | Plugin[], entry = 'entry.js') {
     return build({
       entryPoints: [
         resolve(dir, entry),
@@ -82,7 +82,9 @@ describe('esbuild hook results and filters', () => {
       bundle: true,
       write: false,
       format: 'esm',
-      plugins,
+      plugins: Array.isArray(plugins)
+        ? plugins
+        : [plugins],
     })
   }
 
@@ -97,9 +99,7 @@ describe('esbuild hook results and filters', () => {
       },
     }))
 
-    const result = await buildWith([
-      plugin.esbuild(),
-    ])
+    const result = await buildWith(plugin.esbuild())
     expect(result.outputFiles[0].text).not.toContain('ORIGINAL_DEP')
   })
 
@@ -135,6 +135,122 @@ describe('esbuild hook results and filters', () => {
     expect(result.warnings.map(warning => warning.text)).toEqual(['Inspected dependency'])
   })
 
+  it('preserves errors and warnings from an inspection-only transform', async () => {
+    const plugin = createUnplugin(() => ({
+      name: 'inspect-error',
+      transform: {
+        filter: { id: /dep\.js$/ },
+        handler() {
+          this.warn('Inspect warning')
+          this.error('Inspect error')
+        },
+      },
+    }))
+
+    await expect(build({
+      entryPoints: [
+        resolve(dir, 'entry.js'),
+      ],
+      bundle: true,
+      write: false,
+      format: 'esm',
+      logLevel: 'silent',
+      plugins: [
+        plugin.esbuild(),
+      ],
+    })).rejects.toMatchObject({
+      errors: [
+        expect.objectContaining({ text: 'Inspect error' }),
+      ],
+      warnings: [
+        expect.objectContaining({ text: 'Inspect warning' }),
+      ],
+    })
+  })
+
+  it('merges warnings across load and inspection-only transform without dropping loaded contents', async () => {
+    const plugin = createUnplugin(() => [
+      {
+        name: 'custom-loader',
+        load: {
+          filter: { id: /dep\.js$/ },
+          handler() {
+            this.warn('From load')
+            return 'export const dep = "LOADED_DEP"'
+          },
+        },
+      },
+      {
+        name: 'inspect-loaded',
+        transform: {
+          filter: { id: /dep\.js$/ },
+          handler() {
+            this.warn('From transform')
+          },
+        },
+      },
+    ])
+
+    const result = await buildWith(plugin.esbuild())
+    expect(result.outputFiles[0].text).toContain('LOADED_DEP')
+    expect(result.warnings.map(warning => warning.text).sort()).toEqual(['From load', 'From transform'])
+  })
+
+  it('drains deferred warnings between esbuild context rebuilds', async () => {
+    let count = 0
+    const plugin = createUnplugin(() => ({
+      name: 'rebuild-warn',
+      transform: {
+        filter: { id: /dep\.js$/ },
+        handler() {
+          this.warn(`Warning ${++count}`)
+        },
+      },
+    }))
+
+    const ctx = await context({
+      entryPoints: [
+        resolve(dir, 'entry.js'),
+      ],
+      bundle: true,
+      write: false,
+      format: 'esm',
+      logLevel: 'silent',
+      plugins: [
+        plugin.esbuild(),
+      ],
+    })
+    try {
+      const first = await ctx.rebuild()
+      const second = await ctx.rebuild()
+      expect(first.warnings.map(warning => warning.text)).toEqual(['Warning 1'])
+      expect(second.warnings.map(warning => warning.text)).toEqual(['Warning 2'])
+    }
+    finally {
+      await ctx.dispose()
+    }
+  })
+
+  it('yields when transform returns an object without code', async () => {
+    const customLoader = vi.fn(() => 'js' as const)
+    const plugin = createUnplugin(() => ({
+      name: 'empty-object-transform',
+      esbuild: {
+        loader: customLoader,
+      },
+      transform: {
+        filter: { id: /dep\.js$/ },
+        handler() {
+          return {} as any
+        },
+      },
+    }))
+
+    const result = await buildWith(plugin.esbuild())
+    expect(customLoader).not.toHaveBeenCalled()
+    expect(result.outputFiles[0].text).toContain('ORIGINAL_DEP')
+  })
+
   it('keeps an empty-string load result for a virtual module', async () => {
     const plugin = createUnplugin(() => ({
       name: 'empty-virtual',
@@ -148,9 +264,7 @@ describe('esbuild hook results and filters', () => {
       },
     }))
 
-    const result = await buildWith([
-      plugin.esbuild(),
-    ], 'virtual-entry.js')
+    const result = await buildWith(plugin.esbuild(), 'virtual-entry.js')
     expect(result.outputFiles[0].text).toContain('ORIGINAL_DEP')
   })
 
@@ -165,9 +279,7 @@ describe('esbuild hook results and filters', () => {
         },
       }))
 
-      await buildWith([
-        plugin.esbuild(),
-      ])
+      await buildWith(plugin.esbuild())
 
       const reads = readFileSpy.mock.calls.filter(([path]) => String(path).startsWith(dir))
       expect(reads).toHaveLength(0)
@@ -191,9 +303,7 @@ describe('esbuild hook results and filters', () => {
       },
     }))
 
-    await buildWith([
-      plugin.esbuild(),
-    ])
+    await buildWith(plugin.esbuild())
 
     expect(watchFiles.length).toBeGreaterThan(1)
     for (const files of watchFiles)
