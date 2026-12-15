@@ -9,7 +9,7 @@ import { version as unpluginVersion } from '../../package.json'
 import { normalizeObjectHook } from '../utils/filter'
 import { toArray } from '../utils/general'
 import { createCachedIdFilter, isLoadNarrowed, normalizeAbsolutePath, realContext, transformUse } from '../utils/webpack-like'
-import { contextOptionsFromCompilation, createBuildContext, normalizeMessage } from './context'
+import { contextOptionsFromCompilation, createBuildContext, getExternalModuleConstructor, normalizeMessage } from './context'
 
 const TRANSFORM_LOADER = resolve(
   // eslint-disable-next-line node/no-unsupported-features/node-builtins
@@ -26,6 +26,10 @@ const LOAD_LOADER = resolve(
     ? '../../dist/webpack/loaders/load.mjs'
     : 'webpack/loaders/load.mjs',
 )
+
+interface ExternalResolveData {
+  __unpluginExternal?: { id: string, request: string }
+}
 
 interface VirtualInputFileSystem {
   _inputFileSystem?: VirtualInputFileSystem
@@ -98,8 +102,6 @@ export function getWebpackPlugin<UserOptions = Record<string, never>>(
             },
           ) as ResolvedUnpluginOptions
 
-          const externalModules = new Set<string>()
-
           // resolveId hook
           if (plugin.resolveId) {
             let cachedResolveId: { hook: NonNullable<ResolvedUnpluginOptions['resolveId']>, cwd: string, filter: ResolveIdFilter } | undefined
@@ -111,6 +113,31 @@ export function getWebpackPlugin<UserOptions = Record<string, never>>(
             const vfsModules = new Set<string>()
             plugin.__vfsModules = vfsModules
             plugin.__vfs = vfs
+
+            compiler.hooks.normalModuleFactory.tap(plugin.name, (factory) => {
+              factory.hooks.createModule.tap(plugin.name, (createData, resolveData) => {
+                const external = (createData.resourceResolveData as ExternalResolveData | undefined)?.__unpluginExternal
+                if (!external)
+                  return
+                const dependency = resolveData.dependencies[0] as typeof resolveData.dependencies[number] & {
+                  attributes?: Record<string, string>
+                  phase?: 0 | 1 | 2
+                }
+                const ExternalModule = getExternalModuleConstructor(compiler)
+                return new ExternalModule(
+                  external.id,
+                  compiler.options.externalsType ?? 'var',
+                  external.request,
+                  {
+                    attributes: dependency.attributes,
+                    phase: dependency.phase,
+                    externalType: dependency.type.startsWith('import()')
+                      ? 'import'
+                      : 'module',
+                  },
+                )
+              })
+            })
 
             compiler.hooks.compilation.tap(plugin.name, (compilation) => {
               compilation.hooks.buildModule.tap(plugin.name, (module) => {
@@ -204,8 +231,16 @@ export function getWebpackPlugin<UserOptions = Record<string, never>>(
                       const isExternal = typeof resolveIdResult === 'string'
                         ? false
                         : resolveIdResult.external === true
-                      if (isExternal)
-                        externalModules.add(resolved)
+                      if (isExternal) {
+                        // Carry the external request to module creation without looking for a build-time file.
+                        const externalRequest: typeof request & ExternalResolveData = {
+                          ...request,
+                          request: undefined,
+                          path: normalizeAbsolutePath(plugin.__virtualModulePrefix + encodeURIComponent(resolved)),
+                          __unpluginExternal: { id: resolved, request: id },
+                        }
+                        return callback(null, externalRequest)
+                      }
 
                       // If the resolved module does not exist,
                       // we treat it as a virtual module
@@ -247,7 +282,7 @@ export function getWebpackPlugin<UserOptions = Record<string, never>>(
             const filter = createCachedIdFilter(() => plugin.load!)
             compiler.options.module.rules.unshift({
               include(id) {
-                return shouldLoad(id, plugin, externalModules, filter)
+                return shouldLoad(id, plugin, filter)
               },
               enforce: plugin.enforce,
               use: [
@@ -344,7 +379,7 @@ export function getWebpackPlugin<UserOptions = Record<string, never>>(
   }
 }
 
-export function shouldLoad(id: string, plugin: ResolvedUnpluginOptions, externalModules: Set<string>, filter: PluginFilter): boolean {
+export function shouldLoad(id: string, plugin: ResolvedUnpluginOptions, filter: PluginFilter): boolean {
   if (id.startsWith(plugin.__virtualModulePrefix))
     id = decodeURIComponent(id.slice(plugin.__virtualModulePrefix.length))
 
@@ -352,9 +387,5 @@ export function shouldLoad(id: string, plugin: ResolvedUnpluginOptions, external
   if (plugin.loadInclude && !plugin.loadInclude(id))
     return false
 
-  if (!filter(id))
-    return false
-
-  // Don't run load hook for external modules
-  return !externalModules.has(id)
+  return filter(id)
 }
