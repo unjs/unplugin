@@ -241,15 +241,11 @@ export function toFarmPlugin(plugin: UnpluginOptions, options?: Record<string, a
     const _watchChange = plugin.watchChange
     farmPlugin.updateModules = {
       async executor(param, context) {
-        // To be compatible with unplugin, we ensure that only one file is changed at a time.
-        const updatePathContent = param.paths[0]
-        const ModifiedPath = updatePathContent[0]
-        const eventChange = convertWatchEventChange(
-          updatePathContent[1] as WatchChangeEvents,
-        )
-        await _watchChange.call(createFarmContext(context!), ModifiedPath, {
-          event: eventChange,
-        })
+        for (const [modifiedPath, event] of param?.paths ?? []) {
+          await _watchChange.call(createFarmContext(context!), modifiedPath, {
+            event: convertWatchEventChange(event as WatchChangeEvents),
+          })
+        }
       },
     } as JsPlugin['updateModules']
   }

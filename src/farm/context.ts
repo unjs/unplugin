@@ -12,7 +12,7 @@ export function createFarmContext(
     parse,
 
     addWatchFile(id: string) {
-      context.addWatchFile(id, currentResolveId || id)
+      context.addWatchFile(currentResolveId || id, id)
     },
     emitFile(emittedFile) {
       const outFileName = emittedFile.fileName || emittedFile.name

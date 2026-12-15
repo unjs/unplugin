@@ -32,6 +32,17 @@ describe('createFarmContext', () => {
     expect(mockContext.addWatchFile).toHaveBeenCalledWith('test-file', 'test-file')
   })
 
+  it('should pass currentFile before targetFile to context.addWatchFile', () => {
+    const mockContext = {
+      addWatchFile: vi.fn(),
+    } as unknown as CompilationContext
+
+    const farmContext = createFarmContext(mockContext, '/project/src/entry.js')
+    farmContext.addWatchFile('/project/src/watched.txt')
+
+    expect(mockContext.addWatchFile).toHaveBeenCalledWith('/project/src/entry.js', '/project/src/watched.txt')
+  })
+
   it('should emit a file', () => {
     const mockContext = {
       emitFile: vi.fn(),
