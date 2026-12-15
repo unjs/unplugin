@@ -45,6 +45,7 @@ interface Loader {
   options?: OnLoadOptions
   onLoadCb?: Parameters<PluginBuild['onLoad']>[1]
   onTransformCb?: OnTransformCallback
+  loader?: NonNullable<UnpluginOptions['esbuild']>['loader']
 }
 
 export function getEsbuildPlugin<UserOptions = Record<string, never>>(
@@ -62,7 +63,9 @@ export function getEsbuildPlugin<UserOptions = Record<string, never>>(
       const loaders: Loader[] = []
 
       for (const plugin of plugins) {
-        const loader: Loader = {}
+        const loader: Loader = {
+          loader: plugin.esbuild?.loader,
+        }
         await setup(plugin)({
           ...build,
           onLoad(_options, callback) {
@@ -81,6 +84,15 @@ export function getEsbuildPlugin<UserOptions = Record<string, never>>(
       }
 
       if (loaders.length) {
+        const deferredWarnings: NonNullable<OnLoadResult['warnings']> = []
+        build.onEnd(() => {
+          if (deferredWarnings.length) {
+            return {
+              warnings: deferredWarnings.splice(0),
+            }
+          }
+        })
+
         build.onLoad(loaders.length === 1
           ? loaders[0].options!
           : { filter: /.*/ }, async (args) => {
@@ -99,10 +111,14 @@ export function getEsbuildPlugin<UserOptions = Record<string, never>>(
               break
           }
 
+          let { errors, warnings, watchFiles } = result ?? {}
           let fsContentsCache: string | undefined
           let fsContentsCached = false
+          let fsContentsFromDisk = false
+          let fallbackLoader: Loader['loader']
+          let transformRan = false
 
-          for (const { options, onTransformCb } of loaders) {
+          for (const { options, onTransformCb, loader } of loaders) {
             if (!checkFilter(options))
               continue
 
@@ -123,6 +139,7 @@ export function getEsbuildPlugin<UserOptions = Record<string, never>>(
                   try {
                     fsContentsCache = await fs.promises.readFile(args.path, 'utf8')
                     fsContentsCached = true
+                    fsContentsFromDisk = true
                     return fsContentsCache
                   }
                   catch (error) {
@@ -140,14 +157,56 @@ export function getEsbuildPlugin<UserOptions = Record<string, never>>(
                 },
               }
 
-              const _result = await onTransformCb(newArgs)
-              if (_result?.contents != null)
-                result = _result
+              const transformed = await onTransformCb(newArgs)
+              if (transformed) {
+                transformRan = true
+                fallbackLoader = loader
+              }
+              if (transformed?.errors?.length) {
+                errors = [
+                  ...(errors ?? []),
+                  ...transformed.errors,
+                ]
+              }
+              if (transformed?.warnings?.length) {
+                warnings = [
+                  ...(warnings ?? []),
+                  ...transformed.warnings,
+                ]
+              }
+              if (transformed?.watchFiles?.length) {
+                watchFiles = [
+                  ...(watchFiles ?? []),
+                  ...transformed.watchFiles,
+                ]
+              }
+              if (transformed?.contents != null)
+                result = transformed
             }
           }
 
-          if (result?.contents != null)
-            return result
+          // esbuild only falls back to the file system in the `file` namespace,
+          // so modules resolved into a plugin namespace need their original source.
+          if (result?.contents == null && args.namespace !== 'file' && transformRan && fsContentsFromDisk) {
+            result = {
+              contents: fsContentsCache,
+              loader: unwrapLoader(fallbackLoader ?? guessLoader, fsContentsCache!, args.path),
+              resolveDir: path.dirname(args.path),
+            }
+          }
+
+          if (result?.contents != null || errors?.length || watchFiles?.length) {
+            return {
+              ...result,
+              errors,
+              warnings,
+              watchFiles,
+            }
+          }
+
+          // esbuild stops at any onLoad result, even one containing only warnings.
+          if (warnings?.length)
+            deferredWarnings.push(...warnings)
         })
       }
     }
@@ -290,36 +349,39 @@ function buildSetup() {
             return
           if (!idFilter(id))
             return
-          let code = await args.getContents()
+          const code = await args.getContents()
           if (!filter(id, code))
             return
 
           const { mixedContext, errors, warnings } = createPluginContext(context)
-          const resolveDir = path.dirname(args.path)
-
-          let map: SourceMap | null | undefined
           const result = await handler.call(mixedContext, code, id)
-          if (typeof result === 'string') {
-            code = result
+          const metadata = {
+            errors,
+            warnings,
+            watchFiles: mixedContext.getWatchFiles(),
           }
-          else if (typeof result === 'object' && result !== null) {
-            code = result.code
-            map = typeof result.map === 'string'
+
+          let contents: string | undefined
+          if (typeof result === 'string') {
+            contents = result
+          }
+          else if (typeof result === 'object' && result !== null && result.code != null) {
+            const map = typeof result.map === 'string'
               ? JSON.parse(result.map)
               : result.map as SourceMap
+            contents = map
+              ? processCodeWithSourceMap(map, result.code)
+              : result.code
           }
 
-          if (code !== undefined) {
-            if (map)
-              code = processCodeWithSourceMap(map, code)
-            return {
-              contents: code,
-              errors,
-              warnings,
-              watchFiles: mixedContext.getWatchFiles(),
-              loader: unwrapLoader(loader, code, args.path),
-              resolveDir,
-            }
+          if (contents == null)
+            return metadata
+
+          return {
+            ...metadata,
+            contents,
+            loader: unwrapLoader(loader, contents, args.path),
+            resolveDir: path.dirname(args.path),
           }
         })
       }
