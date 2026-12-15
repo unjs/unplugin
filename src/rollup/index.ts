@@ -19,6 +19,16 @@ export function getRollupPlugin<UserOptions = Record<string, never>, Nested exte
   }) as UnpluginInstance<UserOptions, Nested>['rollup']
 }
 
+const ROLLUP_HOOKS = [
+  'buildStart',
+  'buildEnd',
+  'resolveId',
+  'load',
+  'transform',
+  'writeBundle',
+  'watchChange',
+] as const
+
 export function toRollupPlugin(
   plugin: UnpluginOptions,
   key: 'rollup' | 'rolldown' | 'vite' | 'unloader',
@@ -114,6 +124,18 @@ export function toRollupPlugin(
     return buildStartHandler?.apply(this, args)
   })
 
+  if ((key === 'rollup' || key === 'rolldown') && plugin.enforce) {
+    for (const name of ROLLUP_HOOKS) {
+      const hook = plugin[name]
+      if (!hook)
+        continue
+      if (typeof hook === 'function')
+        plugin[name] = { order: plugin.enforce, handler: hook } as any
+      else if (typeof hook === 'object' && (!('order' in hook) || hook.order === undefined))
+        plugin[name] = { ...hook, order: plugin.enforce } as any
+    }
+  }
+
   return plugin as RollupPlugin
 
   function replaceHookHandler<K extends keyof HookFnMap>(
@@ -121,8 +143,8 @@ export function toRollupPlugin(
     hook: Hook<HookFnMap[K], any> | undefined,
     handler: HookFnMap[K],
   ) {
-    if (typeof hook === 'object') {
-      hook.handler = handler
+    if (hook && typeof hook === 'object') {
+      plugin[name] = { ...hook, handler } as any
     }
     else {
       plugin[name] = handler as any
