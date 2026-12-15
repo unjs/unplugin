@@ -20,6 +20,7 @@ lastUpdated: false
 - [Rolldown](https://rolldown.rs/)
 - [Farm](https://www.farmfe.org/)
 - [Bun](https://bun.com/)
+- [Unloader](https://github.com/sxzz/unloader)
 
 ## Trying It Online
 
@@ -40,7 +41,8 @@ Check repositories above for more details.
 
 ### Pre-requisites
 
-- Node.js 18.12.0 or later.
+- Node.js ^20.19.0 or >=22.12.0.
+- Node.js >=22.18.0, if you are using Unloader.
 - webpack 5 or later, if you are using webpack.
 
 ### Install package
@@ -186,6 +188,19 @@ await Bun.build({
 })
 ```
 
+```ts [Unloader]
+// unloader.config.ts
+import Starter from 'unplugin-starter/unloader'
+
+export default {
+  plugins: [
+    Starter({
+      /* options */
+    }),
+  ],
+}
+```
+
 ```js [Vue-CLI]
 // vue.config.js
 module.exports = {
@@ -216,7 +231,7 @@ export default defineNuxtConfig({
 ```js [Astro]
 // astro.config.mjs
 import { defineConfig } from 'astro/config'
-import Starter from 'unplugin-turbo-console/astro'
+import Starter from 'unplugin-starter/astro'
 
 // https://astro.build/config
 export default defineConfig({
@@ -228,29 +243,30 @@ export default defineConfig({
 
 ## Supported Hooks
 
-| Hook                                                                              |     Rollup      | Vite | webpack |     esbuild     |     Rspack      |     Rsbuild     | Farm |    Rolldown     |       Bun       |
-| --------------------------------------------------------------------------------- | :-------------: | :--: | :-----: | :-------------: | :-------------: | :-------------: | :--: | :-------------: | :-------------: |
-| [`enforce`](https://vite.dev/guide/api-plugin.html#plugin-ordering)               | ❌ <sup>1</sup> |  ✅  |   ✅    | ❌ <sup>1</sup> |       ✅        |       ✅        |  ✅  | ❌ <sup>1</sup> |       ❌        |
-| [`buildStart`](https://rollupjs.org/plugin-development/#buildstart)               |       ✅        |  ✅  |   ✅    |       ✅        |       ✅        |       ✅        |  ✅  |       ✅        |       ✅        |
-| [`resolveId`](https://rollupjs.org/plugin-development/#resolveid)                 |       ✅        |  ✅  |   ✅    |       ✅        | ✅ <sup>5</sup> | ✅ <sup>5</sup> |  ✅  |       ✅        |       ✅        |
-| ~~`loadInclude`~~<sup>2</sup>                                                     |       ✅        |  ✅  |   ✅    |       ✅        |       ✅        |       ✅        |  ✅  |       ✅        |       ✅        |
-| [`load`](https://rollupjs.org/plugin-development/#load)                           |       ✅        |  ✅  |   ✅    | ✅ <sup>3</sup> |       ✅        |       ✅        |  ✅  |       ✅        |       ✅        |
-| ~~`transformInclude`~~<sup>2</sup>                                                |       ✅        |  ✅  |   ✅    |       ✅        |       ✅        |       ✅        |  ✅  |       ✅        |       ✅        |
-| [`transform`](https://rollupjs.org/plugin-development/#transform)                 |       ✅        |  ✅  |   ✅    | ✅ <sup>3</sup> |       ✅        |       ✅        |  ✅  |       ✅        |       ✅        |
-| [`watchChange`](https://rollupjs.org/plugin-development/#watchchange)             |       ✅        |  ✅  |   ✅    |       ❌        |       ✅        |       ✅        |  ✅  |       ✅        |       ❌        |
-| [`buildEnd`](https://rollupjs.org/plugin-development/#buildend)                   |       ✅        |  ✅  |   ✅    |       ✅        |       ✅        |       ✅        |  ✅  |       ✅        | ✅ <sup>6</sup> |
-| [`writeBundle`](https://rollupjs.org/plugin-development/#writebundle)<sup>4</sup> |       ✅        |  ✅  |   ✅    |       ✅        |       ✅        |       ✅        |  ✅  |       ✅        | ✅ <sup>6</sup> |
+| Hook                                                                              |     Rollup      | Vite | webpack |     esbuild     |     Rspack      |     Rsbuild     | Farm |    Rolldown     |       Bun       |    Unloader     |
+| --------------------------------------------------------------------------------- | :-------------: | :--: | :-----: | :-------------: | :-------------: | :-------------: | :--: | :-------------: | :-------------: | :-------------: |
+| [`enforce`](https://vite.dev/guide/api-plugin.html#plugin-ordering)               | ❌ <sup>1</sup> |  ✅  |   ✅    | ❌ <sup>1</sup> |       ✅        |       ✅        |  ✅  | ❌ <sup>1</sup> | ❌ <sup>1</sup> | ❌ <sup>1</sup> |
+| [`buildStart`](https://rollupjs.org/plugin-development/#buildstart)               |       ✅        |  ✅  |   ✅    |       ✅        |       ✅        |       ✅        |  ✅  |       ✅        |       ✅        | ⚠️ <sup>7</sup>  |
+| [`resolveId`](https://rollupjs.org/plugin-development/#resolveid)                 |       ✅        |  ✅  |   ✅    |       ✅        | ✅ <sup>5</sup> | ✅ <sup>5</sup> |  ✅  |       ✅        |       ✅        | ⚠️ <sup>7</sup>  |
+| ~~`loadInclude`~~<sup>2</sup>                                                     |       ✅        |  ✅  |   ✅    |       ✅        |       ✅        |       ✅        |  ✅  |       ✅        |       ✅        |       ✅        |
+| [`load`](https://rollupjs.org/plugin-development/#load)                           |       ✅        |  ✅  |   ✅    | ✅ <sup>3</sup> |       ✅        |       ✅        |  ✅  |       ✅        |       ✅        | ⚠️ <sup>7</sup>  |
+| ~~`transformInclude`~~<sup>2</sup>                                                |       ✅        |  ✅  |   ✅    |       ✅        |       ✅        |       ✅        |  ✅  |       ✅        |       ✅        |       ✅        |
+| [`transform`](https://rollupjs.org/plugin-development/#transform)                 |       ✅        |  ✅  |   ✅    | ✅ <sup>3</sup> |       ✅        |       ✅        |  ✅  |       ✅        |       ✅        | ⚠️ <sup>7</sup>  |
+| [`watchChange`](https://rollupjs.org/plugin-development/#watchchange)             |       ✅        |  ✅  |   ✅    |       ❌        |       ✅        |       ✅        |  ✅  |       ✅        |       ❌        |       ❌        |
+| [`buildEnd`](https://rollupjs.org/plugin-development/#buildend)                   |       ✅        |  ✅  |   ✅    |       ✅        |       ✅        |       ✅        |  ✅  |       ✅        | ✅ <sup>6</sup> |       ❌        |
+| [`writeBundle`](https://rollupjs.org/plugin-development/#writebundle)<sup>4</sup> |       ✅        |  ✅  |   ✅    |       ✅        |       ✅        |       ✅        |  ✅  |       ✅        | ✅ <sup>6</sup> |       ❌        |
 
 ::: details Notice
 
-1. Rollup, Rolldown and esbuild do not support using `enforce` to control the order of plugins. Users need to maintain the order manually.
+1. Rollup, Rolldown, esbuild, Bun, and Unloader do not support using `enforce` to control the order of plugins. Users need to maintain the order manually.
 2. Webpack's id filter is outside of loader logic; an additional hook is needed for better performance on Webpack and Rolldown.
    However, it is now deprecated. Please use `transform/load/resolveId.filter` instead.
    In Rollup, this hook has been polyfilled to match the behaviors. See the following usage examples for reference.
-3. Although esbuild can handle both JavaScript and CSS and many other file formats, you can only return JavaScript in `load` and `transform` results.
+3. For esbuild, Unplugin infers the loader from the file extension (for example `.js`, `.ts`, `.jsx`, `.tsx`, `.css`, `.json`, `.txt`). Use `esbuild.loader` to override or support other esbuild loader formats.
 4. Currently, `writeBundle` is only serves as a hook for the timing. It doesn't pass any arguments.
-5. Rspack and Rsbuild support `resolveId` with a minimum required Rspack version of v1.0.0-alpha.1.
+5. Rspack and Rsbuild support `resolveId` with a minimum required Rspack version of v1.0.0-alpha.1. Native in-memory `VirtualModulesPlugin` support requires Rspack `>=1.5.0` (earlier versions fall back to temporary files on disk).
 6. Bun supports `buildEnd` and `writeBundle` with a minimum required version of v1.3.0.
+7. Unloader is a synchronous Node.js runtime loader: `buildStart`, `resolveId`, `load`, and `transform` must be synchronous (`resolveId` does not pass `options.isEntry` and ignores `external`).
 
 :::
 
@@ -295,6 +311,7 @@ export const rsbuildPlugin = unplugin.rsbuild
 export const esbuildPlugin = unplugin.esbuild
 export const farmPlugin = unplugin.farm
 export const bunPlugin = unplugin.bun
+export const unloaderPlugin = unplugin.unloader
 ```
 
 ### Filters
@@ -363,19 +380,23 @@ const plugin = createUnplugin(() => ({
 
 ## Supported Context
 
-| Context                                                                               | Rollup | Vite | webpack | esbuild | Rspack | Rsbuild | Farm | Rolldown | Bun |
-| ------------------------------------------------------------------------------------- | :----: | :--: | :-----: | :-----: | :----: | :-----: | :--: | :------: | :-: |
-| [`this.parse`](https://rollupjs.org/plugin-development/#this-parse)<sup>1</sup>       |   ✅   |  ✅  |   ✅    |   ✅    |   ✅   |   ✅    |  ✅  |    ✅    | ✅  |
-| [`this.addWatchFile`](https://rollupjs.org/plugin-development/#this-addwatchfile)     |   ✅   |  ✅  |   ✅    |   ❌    |   ✅   |   ✅    |  ✅  |    ✅    | ✅  |
-| [`this.emitFile`](https://rollupjs.org/plugin-development/#this-emitfile)<sup>2</sup> |   ✅   |  ✅  |   ✅    |   ✅    |   ✅   |   ✅    |  ✅  |    ✅    | ✅  |
-| [`this.getWatchFiles`](https://rollupjs.org/plugin-development/#this-getwatchfiles)   |   ✅   |  ✅  |   ✅    |   ❌    |   ✅   |   ✅    |  ✅  |    ✅    | ✅  |
-| [`this.warn`](https://rollupjs.org/plugin-development/#this-warn)                     |   ✅   |  ✅  |   ✅    |   ✅    |   ✅   |   ✅    |  ✅  |    ✅    | ✅  |
-| [`this.error`](https://rollupjs.org/plugin-development/#this-error)                   |   ✅   |  ✅  |   ✅    |   ✅    |   ✅   |   ✅    |  ✅  |    ✅    | ✅  |
+| Context                                                                               | Rollup | Vite | webpack |    esbuild     | Rspack |     Rsbuild     | Farm | Rolldown |       Bun       | Unloader |
+| ------------------------------------------------------------------------------------- | :----: | :--: | :-----: | :------------: | :----: | :-------------: | :--: | :------: | :-------------: | :------: |
+| [`this.parse`](https://rollupjs.org/plugin-development/#this-parse)<sup>1</sup>       |   ✅   |  ✅  |   ✅    |       ✅       |   ✅   |       ✅        |  ✅  |    ✅    |       ✅        |    ❌    |
+| [`this.addWatchFile`](https://rollupjs.org/plugin-development/#this-addwatchfile)     |   ✅   |  ✅  |   ✅    | ⚠️ <sup>3</sup> |   ✅   |       ✅        |  ✅  |    ✅    | ❌ <sup>4</sup> |    ❌    |
+| [`this.emitFile`](https://rollupjs.org/plugin-development/#this-emitfile)<sup>2</sup> |   ✅   |  ✅  |   ✅    | ⚠️ <sup>2</sup> |   ✅   |       ✅        |  ✅  |    ✅    | ⚠️ <sup>2</sup>  |    ❌    |
+| [`this.getWatchFiles`](https://rollupjs.org/plugin-development/#this-getwatchfiles)   |   ✅   |  ✅  |   ✅    | ⚠️ <sup>3</sup> |   ✅   |       ✅        |  ✅  |    ✅    | ❌ <sup>4</sup> |    ❌    |
+| [`this.warn`](https://rollupjs.org/plugin-development/#this-warn)                     |   ✅   |  ✅  |   ✅    |       ✅       |   ✅   |       ✅        |  ✅  |    ✅    |       ✅        |    ❌    |
+| [`this.error`](https://rollupjs.org/plugin-development/#this-error)                   |   ✅   |  ✅  |   ✅    |       ✅       |   ✅   |       ✅        |  ✅  |    ✅    |       ✅        |    ✅    |
+| `this.getNativeBuildContext`<sup>5</sup>                                              |   ❌   |  ❌  |   ✅    |       ✅       |   ✅   | ✅ <sup>5</sup> |  ✅  |    ❌    |       ✅        |    ❌    |
 
 ::: info Notice
 
-1. For bundlers other than Rollup, Rolldown, or Vite, `setParseImpl` must be called to manually provide a parser implementation. Parsers such as [Acorn](https://github.com/acornjs/acorn), [Babel](https://babeljs.io/), or [Oxc](https://oxc.rs/) can be used.
-2. Currently, [`this.emitFile`](https://rollupjs.org/plugin-development/#thisemitfile) only supports the `EmittedAsset` variant.
+1. For bundlers other than Rollup, Rolldown, or Vite, `setParseImpl` must be called to manually provide a parser implementation. Parsers such as [Acorn](https://github.com/acornjs/acorn), [Babel](https://babeljs.io/), or [Oxc](https://oxc.rs/) can be used. `setParseImpl` is process-global (the last call wins across all unplugins in the process).
+2. Currently, [`this.emitFile`](https://rollupjs.org/plugin-development/#thisemitfile) only supports the `EmittedAsset` variant. On esbuild and Bun, files are written directly to disk whenever `outdir` is configured (calls are ignored when `outdir` is unset, such as with `outfile`, and esbuild's `write: false` is not checked).
+3. On esbuild, `this.addWatchFile` and `this.getWatchFiles` work inside `resolveId`, `load`, and `transform` (forwarded via `watchFiles`). If `resolveId` or `load` returns `null` or `undefined`, collected watch files are dropped. Outside those hooks, `addWatchFile` throws and `getWatchFiles` returns `[]`.
+4. `Bun.build` has no watch mode or `watchFiles` plugin API; `this.addWatchFile` only records paths in memory (returned by `this.getWatchFiles`) without registering any file watcher.
+5. On Rollup-compatible hosts (`rollup`, `vite`, `rolldown`, `unloader`), `this` is already the native plugin context, so `this.getNativeBuildContext` is omitted. On Rsbuild, it returns `{ framework: 'rspack', ... }` from the underlying Rspack adapter.
 
 :::
 
@@ -385,14 +406,16 @@ const plugin = createUnplugin(() => ({
 
 ### Bundler Supported
 
-|         Rollup         | Vite | webpack | Rspack | Rsbuild | esbuild | Farm | Rolldown | Bun |
-| :--------------------: | :--: | :-----: | :----: | :-----: | :-----: | :--: | :------: | :-: |
-| ✅ `>=3.1`<sup>1</sup> |  ✅  |   ✅    |   ✅   |   ✅    |   ✅    |  ✅  |    ✅    | ✅  |
+|         Rollup         | Vite | webpack | Rspack | Rsbuild | esbuild | Farm | Rolldown | Bun |    Unloader     |
+| :--------------------: | :--: | :-----: | :----: | :-----: | :-----: | :--: | :------: | :-: | :-------------: |
+| ✅ `>=3.1`<sup>1</sup> |  ✅  |   ✅    |   ✅   |   ✅    |   ✅    |  ✅  |    ✅    | ✅  | ❌ <sup>2</sup> |
 
 ::: details Notice
 
 1. Rollup supports nested plugins since [v3.1.0](https://github.com/rollup/rollup/releases/tag/v3.1.0). Plugin author should ask users to have a Rollup version of `>=3.1.0` when using nested plugins. For single plugin format, **Unplugin** works for any version of Rollup.
-   :::
+2. Unloader does not flatten nested plugin arrays in `config.plugins`; normalize and spread the returned value (for example `...[plugin()].flat()`) when using nested plugins, since a single-plugin factory result is unwrapped to an object.
+
+:::
 
 ### Usage
 
@@ -442,7 +465,7 @@ export const unpluginFactory: UnpluginFactory<Options | undefined> = (
   options,
   meta,
 ) => {
-  console.log(meta.framework) // vite | rollup | webpack | esbuild | rspack | rsbuild | farm | bun
+  console.log(meta.framework) // vite | rollup | rolldown | webpack | esbuild | rspack | rsbuild | farm | bun | unloader
 
   return {
     name: 'unplugin-starter',
@@ -495,6 +518,9 @@ export const unpluginFactory: UnpluginFactory<Options | undefined> = (
     bun: {
       // Bun plugin
     },
+    unloader: {
+      // Unloader plugin
+    },
   }
 }
 
@@ -510,7 +536,9 @@ use `meta.versions[meta.framework]` to access the version string `"x.y.z"`
 from the host framework, or `undefined` if the framework does not provide version info.
 
 ```typescript
-export const unpluginFactory = defineUnplugin((options, meta) => {
+import { createUnplugin } from 'unplugin'
+
+export const unplugin = createUnplugin((options, meta) => {
   return {
     name: 'my-plugin',
     buildStart() {
@@ -563,6 +591,7 @@ import {
   createRollupPlugin,
   createRsbuildPlugin,
   createRspackPlugin,
+  createUnloaderPlugin,
   createVitePlugin,
   createWebpackPlugin,
 } from 'unplugin'
@@ -576,4 +605,5 @@ const rspackPlugin = createRspackPlugin(/* factory */)
 const rsbuildPlugin = createRsbuildPlugin(/* factory */)
 const farmPlugin = createFarmPlugin(/* factory */)
 const bunPlugin = createBunPlugin(/* factory */)
+const unloaderPlugin = createUnloaderPlugin(/* factory */)
 ```
