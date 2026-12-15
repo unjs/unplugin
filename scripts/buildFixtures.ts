@@ -8,12 +8,13 @@ import c from 'ansis'
 const execAsync = promisify(exec)
 const isBun = !!process.versions.bun
 const isWin = process.platform === 'win32'
-const binDir = resolve(import.meta.dirname, '../node_modules/.bin')
 
+// Use paths relative to each fixture directory (`test/fixtures/<name>`) so the
+// checkout path is never embedded in the shell command (avoiding POSIX `$` and Windows `%` expansion)
 function bin(name: string): string {
-  if (isWin)
-    return `"${join(binDir, `${name}.cmd`)}"`
-  return `'${join(binDir, name).replace(/'/g, '\'\\\'\'')}'`
+  return isWin
+    ? `..\\..\\..\\node_modules\\.bin\\${name}.cmd`
+    : `../../../node_modules/.bin/${name}`
 }
 
 interface Bundler {

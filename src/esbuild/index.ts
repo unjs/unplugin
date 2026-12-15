@@ -52,6 +52,8 @@ interface Loader {
 }
 
 function combineLoaderFilters(loaders: Loader[]): RegExp {
+  // `combineNativeRegexes` wraps `new RegExp` in `try/catch` (e.g. duplicate named
+  // capture groups before ES2025) and `isLinearRegex` guards Go RE2 compatibility.
   return combineNativeRegexes(
     loaders.map(({ options }) => (options?.filter && isLinearRegex(options.filter)
       ? options.filter
