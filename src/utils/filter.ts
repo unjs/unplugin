@@ -13,7 +13,9 @@ import { toArray } from './general'
 
 const BACKSLASH_REGEX = /\\/g
 function normalize(path: string): string {
-  return path.replace(BACKSLASH_REGEX, '/')
+  return path.includes('\\')
+    ? path.replace(BACKSLASH_REGEX, '/')
+    : path
 }
 
 const ABSOLUTE_PATH_REGEX = /^(?:\/|(?:[A-Z]:)?[/\\|])/i
@@ -43,8 +45,7 @@ function getMatcherString(glob: string, cwd: string) {
 
 function patternToIdFilter(pattern: StringOrRegExp): PluginFilter {
   if (pattern instanceof RegExp) {
-    return (id: string) => {
-      const normalizedId = normalize(id)
+    return (normalizedId: string) => {
       const result = pattern.test(normalizedId)
       pattern.lastIndex = 0
       return result
@@ -52,11 +53,7 @@ function patternToIdFilter(pattern: StringOrRegExp): PluginFilter {
   }
   const cwd = process.cwd()
   const glob = getMatcherString(pattern, cwd)
-  const matcher = picomatch(glob, { dot: true })
-  return (id: string) => {
-    const normalizedId = normalize(id)
-    return matcher(normalizedId)
-  }
+  return picomatch(glob, { dot: true })
 }
 
 function patternToCodeFilter(pattern: StringOrRegExp): PluginFilter {
@@ -116,7 +113,10 @@ function createIdFilter(filter: StringFilter | undefined): PluginFilter | undefi
   const { exclude, include } = normalizeFilter(filter)
   const excludeFilter = exclude?.map(patternToIdFilter)
   const includeFilter = include?.map(patternToIdFilter)
-  return createFilter(excludeFilter, includeFilter)
+  const matcher = createFilter(excludeFilter, includeFilter)
+  return matcher
+    ? id => matcher(normalize(id))
+    : undefined
 }
 
 function createCodeFilter(filter: StringFilter | undefined): PluginFilter | undefined {
@@ -137,53 +137,74 @@ function createFilterForId(filter: StringFilter | undefined): PluginFilter | und
 
 function createFilterForTransform(
   idFilterFunction: PluginFilter | undefined,
-  codeFilter: StringFilter | undefined,
+  codeFilterFunction: PluginFilter | undefined,
 ): TransformHookFilter | undefined {
-  const codeFilterFunction = createCodeFilter(codeFilter)
   if (!idFilterFunction && !codeFilterFunction)
     return
-  return (id, code) => {
-    let fallback = true
-    if (idFilterFunction) {
-      fallback &&= idFilterFunction(id)
-    }
-    if (!fallback) {
-      return false
-    }
-
-    if (codeFilterFunction) {
-      fallback &&= codeFilterFunction(code)
-    }
-    return fallback
-  }
+  if (!codeFilterFunction)
+    return idFilterFunction
+  if (!idFilterFunction)
+    return (_id, code) => codeFilterFunction(code)
+  return (id, code) => idFilterFunction(id) && codeFilterFunction(code)
 }
 
 interface FilterInput {
   id: string
+  normalizedId: string
   code?: string | undefined
   importer?: string | undefined
+  normalizedImporter?: string | undefined
+  partial?: boolean | undefined
 }
+type TriBool = boolean | undefined
+type CompiledExpression = (input: FilterInput) => TriBool
 type CompiledFilter = (input: FilterInput) => boolean
 
 const URL_POSTFIX_REGEX = /[?#].*$/
-const QUERY_REGEX = /\?([^#]*)/
 
 // Mirrors how Rolldown evaluates composable filters natively, which differs from
 // `@rolldown/pluginutils`' `interpreter`: string ids are globs, regexes see `/` separators,
-// and expressions whose input is unavailable in a hook don't match instead of throwing
-function compileExpression(expr: FilterExpression, hook: 'resolveId' | 'load' | 'transform'): CompiledFilter {
+// and expressions whose input is unavailable in a hook don't match instead of throwing.
+// When `input.partial` is true (`code` not yet read), `code` nodes return `undefined`
+// (Kleene 3-valued unknown) so callers can skip reading files ruled out by `id` alone.
+function compileExpression(expr: FilterExpression, hook: 'resolveId' | 'load' | 'transform'): CompiledExpression {
   switch (expr.kind) {
     case 'and': {
       const args = expr.args.map(arg => compileExpression(arg, hook))
-      return input => args.every(arg => arg(input))
+      return (input) => {
+        let result: TriBool = true
+        for (const arg of args) {
+          const value = arg(input)
+          if (value === false)
+            return false
+          if (value === undefined)
+            result = undefined
+        }
+        return result
+      }
     }
     case 'or': {
       const args = expr.args.map(arg => compileExpression(arg, hook))
-      return input => args.some(arg => arg(input))
+      return (input) => {
+        let result: TriBool = false
+        for (const arg of args) {
+          const value = arg(input)
+          if (value === true)
+            return true
+          if (value === undefined)
+            result = undefined
+        }
+        return result
+      }
     }
     case 'not': {
       const arg = compileExpression(expr.expr, hook)
-      return input => !arg(input)
+      return (input) => {
+        const value = arg(input)
+        return value === undefined
+          ? undefined
+          : !value
+      }
     }
     case 'id':
     case 'importerId': {
@@ -194,8 +215,8 @@ function compileExpression(expr: FilterExpression, hook: 'resolveId' | 'load' | 
       const match = patternToIdFilter(expr.pattern)
       const { cleanUrl } = expr.params
       const key = expr.kind === 'id'
-        ? 'id'
-        : 'importer'
+        ? 'normalizedId'
+        : 'normalizedImporter'
       return (input) => {
         const value = input[key]
         return value !== undefined && match(cleanUrl
@@ -205,12 +226,35 @@ function compileExpression(expr: FilterExpression, hook: 'resolveId' | 'load' | 
     }
     case 'code': {
       const match = patternToCodeFilter(expr.pattern)
-      return input => input.code !== undefined && match(input.code)
+      return (input) => {
+        if (input.code === undefined) {
+          return input.partial
+            ? undefined
+            : false
+        }
+        return match(input.code)
+      }
     }
     case 'query': {
       const { key, pattern } = expr
+      const noQueryResult = typeof pattern === 'boolean'
+        ? !pattern
+        : typeof pattern === 'string'
+          ? false
+          : (() => {
+              const result = pattern.test('')
+              pattern.lastIndex = 0
+              return result
+            })()
       return (input) => {
-        const params = new URLSearchParams(input.id.match(QUERY_REGEX)?.[1])
+        const qIndex = input.id.indexOf('?')
+        if (qIndex === -1)
+          return noQueryResult
+        const hashIndex = input.id.indexOf('#', qIndex + 1)
+        const queryStr = hashIndex === -1
+          ? input.id.slice(qIndex + 1)
+          : input.id.slice(qIndex + 1, hashIndex)
+        const params = new URLSearchParams(queryStr)
         if (typeof pattern === 'boolean')
           return params.has(key) === pattern
         const value = params.get(key)
@@ -234,8 +278,11 @@ function compileComposableFilter(exprs: TopLevelFilterExpression[], hook: 'resol
   const hasInclude = compiled.some(expr => expr.include)
   return (input) => {
     for (const { include, match } of compiled) {
-      if (match(input))
+      const matched = match(input)
+      if (matched === true)
         return include
+      if (matched === undefined && include)
+        return true
     }
     return !hasInclude
   }
@@ -260,7 +307,7 @@ export function normalizeObjectHook<T extends (...args: any[]) => any>(
 export function normalizeObjectHook<T extends (...args: any[]) => any>(
   name: 'transform',
   hook: Hook<T, HookFilter | TopLevelFilterExpression[]>,
-): { handler: T, filter: TransformHookFilter, idFilter: PluginFilter }
+): { handler: T, filter: TransformHookFilter, idFilter: PluginFilter, codeFilter?: PluginFilter | undefined }
 export function normalizeObjectHook<T extends (...args: any[]) => any>(
   name: 'resolveId' | 'load' | 'transform',
   hook: Hook<T, ResolveIdHookFilter | LoadHookFilter | HookFilter | TopLevelFilterExpression[]>,
@@ -268,6 +315,7 @@ export function normalizeObjectHook<T extends (...args: any[]) => any>(
   handler: T
   filter: ResolveIdFilter | TransformHookFilter
   idFilter?: PluginFilter
+  codeFilter?: PluginFilter | undefined
 } {
   const matchAll = () => true
   if (typeof hook === 'function')
@@ -280,16 +328,39 @@ export function normalizeObjectHook<T extends (...args: any[]) => any>(
     if (name !== 'transform') {
       return {
         handler,
-        filter: (id: string, importer?: string) => filter({ id, importer }),
+        filter: (id: string, importer?: string) => filter({
+          id,
+          normalizedId: normalize(id),
+          importer,
+          normalizedImporter: importer === undefined
+            ? undefined
+            : normalize(importer),
+        }),
+      }
+    }
+    if (!hookFilter.some(hasCodeExpression)) {
+      const idOnly: PluginFilter = id => filter({
+        id,
+        normalizedId: normalize(id),
+      })
+      return {
+        handler,
+        filter: idOnly,
+        idFilter: idOnly,
       }
     }
     return {
       handler,
-      filter: (id: string, code: string) => filter({ id, code }),
-      // Without `code` expressions the filter only depends on the id
-      idFilter: hookFilter.some(hasCodeExpression)
-        ? matchAll
-        : (id: string) => filter({ id }),
+      filter: (id: string, code: string) => filter({
+        id,
+        normalizedId: normalize(id),
+        code,
+      }),
+      idFilter: (id: string) => filter({
+        id,
+        normalizedId: normalize(id),
+        partial: true,
+      }),
     }
   }
 
@@ -298,10 +369,13 @@ export function normalizeObjectHook<T extends (...args: any[]) => any>(
 
   const transformFilter = hookFilter as HookFilter | undefined
   const idFilter = createIdFilter(transformFilter?.id)
+  const codeFilter = createCodeFilter(transformFilter?.code)
+  const resolvedIdFilter = idFilter || matchAll
   return {
     handler,
-    filter: createFilterForTransform(idFilter, transformFilter?.code) || matchAll,
+    filter: createFilterForTransform(idFilter, codeFilter) || resolvedIdFilter,
     // The id part alone, so callers can skip reading a module's code when the id already rules it out
-    idFilter: idFilter || matchAll,
+    idFilter: resolvedIdFilter,
+    codeFilter,
   }
 }
