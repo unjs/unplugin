@@ -419,4 +419,45 @@ describe('toFarmPlugin', () => {
       rmSync(tempBase, { recursive: true, force: true })
     }
   })
+
+  it('normalizes hook filters once at setup instead of per executor call', async () => {
+    let resolveReads = 0
+    let loadReads = 0
+    let transformReads = 0
+
+    const farmPlugin = toFarmPlugin({
+      name: 'cached-filters',
+      resolveId: {
+        get filter() {
+          resolveReads++
+          return { id: /^virtual:/ }
+        },
+        handler: () => null,
+      },
+      load: {
+        get filter() {
+          loadReads++
+          return { id: '**/*.target.js' }
+        },
+        handler: () => null,
+      },
+      transform: {
+        get filter() {
+          transformReads++
+          return { id: '**/*.target.js' }
+        },
+        handler: () => null,
+      },
+    })
+
+    for (let i = 0; i < 5; i++) {
+      await farmPlugin.resolve?.executor({ source: `./mod_${i}.js`, importer: null, kind: 'import' } as any, {} as any)
+      await farmPlugin.load?.executor({ resolvedPath: `/a/mod_${i}.js`, query: [] } as any, {} as any)
+      await farmPlugin.transform?.executor({ resolvedPath: `/a/mod_${i}.js`, content: '', query: [] } as any, {} as any)
+    }
+
+    expect(resolveReads).toBe(1)
+    expect(loadReads).toBe(1)
+    expect(transformReads).toBe(1)
+  })
 })
