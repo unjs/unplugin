@@ -12,6 +12,7 @@ import path from 'node:path'
 import { version as unpluginVersion } from '../../package.json'
 import { normalizeObjectHook } from '../utils/filter'
 import { toArray } from '../utils/general'
+import { combineNativeRegexes, compileHookNativeRegex, isLinearRegex } from '../utils/native-filter'
 import {
   createBuildContext,
   createPluginContext,
@@ -43,68 +44,21 @@ export interface EsbuildPluginBuild extends PluginBuild {
 
 interface Loader {
   options?: OnLoadOptions
+  onLoadOptions?: OnLoadOptions
+  onTransformOptions?: OnLoadOptions
   onLoadCb?: Parameters<PluginBuild['onLoad']>[1]
   onTransformCb?: OnTransformCallback
   loader?: NonNullable<UnpluginOptions['esbuild']>['loader']
 }
 
-const GO_RE2_FLAGS_REGEX = /^[ims]*$/
-
-// esbuild compiles native onLoad filters with Go's RE2 engine, which rejects
-// JS-only syntax (lookarounds, backreferences, control escapes, and flags outside `ims`)
-function isGoRe2Compatible(filter: RegExp): boolean {
-  if (!GO_RE2_FLAGS_REGEX.test(filter.flags))
-    return false
-  const { source } = filter
-  let inCharClass = false
-  for (let i = 0; i < source.length; i++) {
-    const ch = source[i]
-    if (ch === '\\') {
-      const next = source[i + 1]
-      if (!inCharClass && next && (next === 'k' || next === 'c' || (next >= '1' && next <= '9')))
-        return false
-      i++
-    }
-    else if (inCharClass) {
-      if (ch === ']')
-        inCharClass = false
-    }
-    else if (ch === '[') {
-      inCharClass = true
-    }
-    else if (ch === '(' && source[i + 1] === '?') {
-      const marker = source[i + 2]
-      if (marker === '=' || marker === '!')
-        return false
-      if (marker === '<' && (source[i + 3] === '=' || source[i + 3] === '!'))
-        return false
-    }
-  }
-  return true
-}
-
 function combineLoaderFilters(loaders: Loader[]): RegExp {
-  let flags: string | undefined
-  const sources = new Set<string>()
-  for (const { options } of loaders) {
-    const filter = options?.filter
-    if (!filter || filter.source === '.*' || filter.source === '(?:)')
-      return /.*/
-    if (!isGoRe2Compatible(filter))
-      return /.*/
-    if (flags === undefined)
-      flags = filter.flags
-    else if (filter.flags !== flags)
-      return /.*/
-    sources.add(`(?:${filter.source})`)
-  }
-  try {
-    return new RegExp(Array.from(sources).join('|'), flags)
-  }
-  catch {
-    // Some JS engines reject valid unions (e.g. duplicate named capture groups before ES2025)
-    return /.*/
-  }
+  // `combineNativeRegexes` wraps `new RegExp` in `try/catch` (e.g. duplicate named
+  // capture groups before ES2025) and `isLinearRegex` guards Go RE2 compatibility.
+  return combineNativeRegexes(
+    loaders.map(({ options }) => (options?.filter && isLinearRegex(options.filter)
+      ? options.filter
+      : undefined)),
+  ) ?? /.*/
 }
 
 export function getEsbuildPlugin<UserOptions = Record<string, never>>(
@@ -128,18 +82,28 @@ export function getEsbuildPlugin<UserOptions = Record<string, never>>(
         await setup(plugin)({
           ...build,
           onLoad(_options, callback) {
-            loader.options = _options
+            loader.onLoadOptions = _options
             loader.onLoadCb = callback
           },
           onTransform(_options, callback) {
-            loader.options ||= _options
+            loader.onTransformOptions = _options
             loader.onTransformCb = callback
           },
         } as EsbuildPluginBuild, build)
 
         // skip if no load & transform hooks
-        if (loader.onLoadCb || loader.onTransformCb)
+        if (loader.onLoadCb || loader.onTransformCb) {
+          if (loader.onLoadOptions && loader.onTransformOptions) {
+            loader.options = {
+              ...loader.onLoadOptions,
+              filter: combineNativeRegexes([loader.onLoadOptions.filter, loader.onTransformOptions.filter]) ?? /.*/,
+            }
+          }
+          else {
+            loader.options = loader.onLoadOptions ?? loader.onTransformOptions
+          }
           loaders.push(loader)
+        }
       }
 
       if (loaders.length) {
@@ -152,22 +116,23 @@ export function getEsbuildPlugin<UserOptions = Record<string, never>>(
           }
         })
 
-        build.onLoad(loaders.length === 1
+        const combinedOptions = loaders.length === 1
           ? loaders[0].options!
           : {
               filter: combineLoaderFilters(loaders),
-            }, async (args) => {
-          function checkFilter(options: Loader['options']) {
-            return loaders.length === 1 || !options?.filter || options.filter.test(args.path)
+            }
+
+        build.onLoad(combinedOptions, async (args) => {
+          function checkFilter(options: OnLoadOptions | undefined) {
+            return !options?.filter || options.filter === combinedOptions.filter || options.filter.test(args.path)
           }
 
           let result: OnLoadResult | null | undefined
-          for (const { options, onLoadCb } of loaders) {
-            if (!checkFilter(options))
+          for (const { onLoadOptions, onLoadCb } of loaders) {
+            if (!onLoadCb || !checkFilter(onLoadOptions))
               continue
 
-            if (onLoadCb)
-              result = await onLoadCb!(args)
+            result = await onLoadCb(args)
             if (result?.contents != null)
               break
           }
@@ -179,8 +144,8 @@ export function getEsbuildPlugin<UserOptions = Record<string, never>>(
           let fallbackLoader: Loader['loader']
           let transformRan = false
 
-          for (const { options, onTransformCb, loader } of loaders) {
-            if (!checkFilter(options))
+          for (const { onTransformOptions, onTransformCb, loader } of loaders) {
+            if (!checkFilter(onTransformOptions))
               continue
 
             if (onTransformCb) {
@@ -288,8 +253,12 @@ function buildSetup() {
       const context = createBuildContext(rawBuild)
       const { onStart, onEnd, onResolve, onLoad, onTransform, initialOptions } = build
 
-      const onResolveFilter = plugin.esbuild?.onResolveFilter ?? /.*/
-      const onLoadFilter = plugin.esbuild?.onLoadFilter ?? /.*/
+      const onResolveFilter = plugin.esbuild?.onResolveFilter
+        ?? (plugin.resolveId
+          ? compileHookNativeRegex('resolveId', plugin.resolveId, { dialect: 're2', pathOnly: false })
+          : undefined)
+        ?? /.*/
+      const explicitOnLoadFilter = plugin.esbuild?.onLoadFilter
       const loader = plugin.esbuild?.loader ?? guessLoader
 
       plugin.esbuild?.config?.call(context, initialOptions)
@@ -370,7 +339,12 @@ function buildSetup() {
 
       if (plugin.load) {
         const { handler, filter } = normalizeObjectHook('load', plugin.load)
-        onLoad({ filter: onLoadFilter }, async (args) => {
+        const loadFilter = explicitOnLoadFilter
+          ?? (!plugin.loadInclude
+            ? compileHookNativeRegex('load', plugin.load, { dialect: 're2', pathOnly: true })
+            : undefined)
+          ?? /.*/
+        onLoad({ filter: loadFilter }, async (args) => {
           const id = args.path + (args.suffix || '') // compat for #427
 
           if (plugin.loadInclude && !plugin.loadInclude(id))
@@ -415,7 +389,12 @@ function buildSetup() {
 
       if (plugin.transform) {
         const { handler, filter, idFilter, codeFilter } = normalizeObjectHook('transform', plugin.transform)
-        onTransform({ filter: onLoadFilter }, async (args) => {
+        const transformFilter = explicitOnLoadFilter
+          ?? (!plugin.transformInclude
+            ? compileHookNativeRegex('transform', plugin.transform, { dialect: 're2', pathOnly: true })
+            : undefined)
+          ?? /.*/
+        onTransform({ filter: transformFilter }, async (args) => {
           const id = args.path + (args.suffix || '')
           if (plugin.transformInclude && !plugin.transformInclude(id))
             return

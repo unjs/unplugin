@@ -7,6 +7,7 @@ import { version as unpluginVersion } from '../../package.json'
 import { combineSourcemaps, processCodeWithSourceMap } from '../esbuild/utils'
 import { normalizeObjectHook } from '../utils/filter'
 import { toArray } from '../utils/general'
+import { combineNativeRegexes, compileHookNativeRegex } from '../utils/native-filter'
 import { createBuildContext, createPluginContext, guessLoader, unwrapLoader } from './utils'
 
 // Coerce plugin.name to satisfy Bun's namespace validator:
@@ -86,9 +87,25 @@ export function getBunPlugin<UserOptions = Record<string, never>>(
         }
 
         if (resolveIdHooks.length) {
-          build.onResolve({ filter: /.*/ }, async (args) => {
-            if (build.config?.external?.includes(args.path)) {
-              return
+          const onResolveFilter = combineNativeRegexes(
+            resolveIdHooks.map(({ plugin }) =>
+              compileHookNativeRegex('resolveId', plugin.resolveId!, { dialect: 'js', pathOnly: false }),
+            ),
+          ) ?? /.*/
+          let externalList: string[] | undefined
+          let externalLength = -1
+          let externalSet: Set<string> | undefined
+          build.onResolve({ filter: onResolveFilter }, async (args) => {
+            const externals = build.config?.external
+            if (externals?.length) {
+              if (externals !== externalList || externals.length !== externalLength) {
+                externalList = externals
+                externalLength = externals.length
+                externalSet = new Set(externals)
+              }
+              if (externalSet!.has(args.path)) {
+                return
+              }
             }
 
             for (const { plugin, handler, filter } of resolveIdHooks) {
@@ -272,15 +289,39 @@ export function getBunPlugin<UserOptions = Record<string, never>>(
           }
         }
 
+        function compileBunLoadFilter(
+          loads: typeof loadHooks,
+          transforms: typeof transformHooks,
+        ): RegExp {
+          return combineNativeRegexes([
+            ...loads.map(({ plugin }) =>
+              !plugin.loadInclude
+                ? compileHookNativeRegex('load', plugin.load!, { dialect: 'js', pathOnly: false })
+                : undefined,
+            ),
+            ...transforms.map(({ plugin }) =>
+              !plugin.transformInclude
+                ? compileHookNativeRegex('transform', plugin.transform!, { dialect: 'js', pathOnly: false })
+                : undefined,
+            ),
+          ]) ?? /.*/
+        }
+
         if (loadHooks.length || transformHooks.length) {
-          build.onLoad({ filter: /.*/, namespace: 'file' }, async (args) => {
+          build.onLoad({
+            filter: compileBunLoadFilter(loadHooks, transformHooks),
+            namespace: 'file',
+          }, async (args) => {
             return processLoadTransform(args.path, 'file', args.loader)
           })
         }
 
         for (const pluginName of virtualModulePlugins) {
           build.onLoad({
-            filter: /.*/,
+            filter: compileBunLoadFilter(
+              loadHooks.filter(h => h.plugin.name === pluginName),
+              transformHooks.filter(h => h.plugin.name === pluginName),
+            ),
             namespace: toBunNamespace(pluginName),
           }, async (args) => {
             return processLoadTransform(args.path, pluginName, args.loader)
