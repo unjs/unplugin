@@ -48,6 +48,41 @@ interface Loader {
   loader?: NonNullable<UnpluginOptions['esbuild']>['loader']
 }
 
+const GO_RE2_FLAGS_REGEX = /^[ims]*$/
+
+// esbuild compiles native onLoad filters with Go's RE2 engine, which rejects
+// JS-only syntax (lookarounds, backreferences, control escapes, and flags outside `ims`)
+function isGoRe2Compatible(filter: RegExp): boolean {
+  if (!GO_RE2_FLAGS_REGEX.test(filter.flags))
+    return false
+  const { source } = filter
+  let inCharClass = false
+  for (let i = 0; i < source.length; i++) {
+    const ch = source[i]
+    if (ch === '\\') {
+      const next = source[i + 1]
+      if (!inCharClass && next && (next === 'k' || next === 'c' || (next >= '1' && next <= '9')))
+        return false
+      i++
+    }
+    else if (inCharClass) {
+      if (ch === ']')
+        inCharClass = false
+    }
+    else if (ch === '[') {
+      inCharClass = true
+    }
+    else if (ch === '(' && source[i + 1] === '?') {
+      const marker = source[i + 2]
+      if (marker === '=' || marker === '!')
+        return false
+      if (marker === '<' && (source[i + 3] === '=' || source[i + 3] === '!'))
+        return false
+    }
+  }
+  return true
+}
+
 function combineLoaderFilters(loaders: Loader[]): RegExp {
   let flags: string | undefined
   const sources = new Set<string>()
@@ -55,7 +90,7 @@ function combineLoaderFilters(loaders: Loader[]): RegExp {
     const filter = options?.filter
     if (!filter || filter.source === '.*' || filter.source === '(?:)')
       return /.*/
-    if (filter.flags.includes('g') || filter.flags.includes('y'))
+    if (!isGoRe2Compatible(filter))
       return /.*/
     if (flags === undefined)
       flags = filter.flags

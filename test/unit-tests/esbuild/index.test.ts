@@ -423,6 +423,36 @@ describe('esbuild hook results and filters', () => {
     expect(registeredFilter!.test('/a/dep.js')).toBe(true)
     expect(registeredFilter!.test('/a/entry.js')).toBe(true)
     expect(registeredFilter!.test('/a/other.js')).toBe(false)
+
+    const result = await buildWith(esbuildPlugin)
+    expect(result.outputFiles[0].text).toContain('ORIGINAL_DEP')
+  })
+
+  it('falls back to /.*/ when nested plugins include JS-only lookahead filters', async () => {
+    const transformed: string[] = []
+    const plugin = createUnplugin(() => [
+      {
+        name: 'nested-lookahead',
+        esbuild: { onLoadFilter: /(?=dep\.js$)dep\.js$/ },
+        transform(code, id) {
+          transformed.push(`lookahead:${id}`)
+          return `${code}\n/* lookahead */`
+        },
+      },
+      {
+        name: 'nested-entry',
+        esbuild: { onLoadFilter: /entry\.js$/ },
+        transform(code, id) {
+          transformed.push(`entry:${id}`)
+          return `${code}\n/* entry */`
+        },
+      },
+    ])
+
+    const result = await buildWith(plugin.esbuild())
+    expect(result.outputFiles[0].text).toContain('ORIGINAL_DEP')
+    expect(transformed).toContain(`lookahead:${resolve(dir, 'dep.js')}`)
+    expect(transformed).toContain(`entry:${resolve(dir, 'entry.js')}`)
   })
 
   it('skips sourcemap encoding when esbuild sourcemap option is disabled', async () => {
