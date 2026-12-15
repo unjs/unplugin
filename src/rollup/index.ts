@@ -31,13 +31,19 @@ export function toRollupPlugin(
     && (!nativeFilter && typeof plugin.resolveId === 'object' && plugin.resolveId.filter)
   ) {
     const resolveIdHook = plugin.resolveId
-    const { handler, filter } = normalizeObjectHook('resolveId', resolveIdHook)
+    const handler = resolveIdHook.handler
+    let filter = Array.isArray(resolveIdHook.filter)
+      ? normalizeObjectHook('resolveId', resolveIdHook).filter
+      : undefined
 
     replaceHookHandler('resolveId', resolveIdHook, function (...args) {
       const [id, importer] = args
       const supportFilter = supportNativeFilter(this, key, resolveIdHook)
-      if (!supportFilter && !filter(id, importer))
-        return
+      if (!supportFilter) {
+        filter ??= normalizeObjectHook('resolveId', resolveIdHook).filter
+        if (!filter(id, importer))
+          return
+      }
 
       return handler.apply(this, args)
     })
@@ -47,16 +53,24 @@ export function toRollupPlugin(
     plugin.loadInclude
     || (!nativeFilter && typeof plugin.load === 'object' && plugin.load.filter))) {
     const loadHook = plugin.load
-    const { handler, filter } = normalizeObjectHook('load', loadHook)
+    const handler = typeof loadHook === 'function'
+      ? loadHook
+      : loadHook.handler
+    const hasFilter = !nativeFilter && typeof loadHook === 'object' && !!loadHook.filter
+    let filter = hasFilter && Array.isArray(loadHook.filter)
+      ? normalizeObjectHook('load', loadHook).filter
+      : undefined
 
     replaceHookHandler('load', loadHook, function (...args) {
       const [id] = args
       if (plugin.loadInclude && !plugin.loadInclude(id))
         return
 
-      const supportFilter = supportNativeFilter(this, key, loadHook)
-      if (!supportFilter && !filter(id))
-        return
+      if (hasFilter && !supportNativeFilter(this, key, loadHook)) {
+        filter ??= normalizeObjectHook('load', loadHook).filter
+        if (!filter(id))
+          return
+      }
 
       return handler.apply(this, args)
     })
@@ -66,16 +80,24 @@ export function toRollupPlugin(
     plugin.transformInclude
     || (!nativeFilter && typeof plugin.transform === 'object' && plugin.transform.filter))) {
     const transformHook = plugin.transform
-    const { handler, filter } = normalizeObjectHook('transform', transformHook)
+    const handler = typeof transformHook === 'function'
+      ? transformHook
+      : transformHook.handler
+    const hasFilter = !nativeFilter && typeof transformHook === 'object' && !!transformHook.filter
+    let filter = hasFilter && Array.isArray(transformHook.filter)
+      ? normalizeObjectHook('transform', transformHook).filter
+      : undefined
 
     replaceHookHandler('transform', transformHook, function (...args) {
       const [code, id] = args
       if (plugin.transformInclude && !plugin.transformInclude(id))
         return
 
-      const supportFilter = supportNativeFilter(this, key, transformHook)
-      if (!supportFilter && !filter(id, code))
-        return
+      if (hasFilter && !supportNativeFilter(this, key, transformHook)) {
+        filter ??= normalizeObjectHook('transform', transformHook).filter
+        if (!filter(id, code))
+          return
+      }
 
       return handler.apply(this, args)
     })
@@ -130,6 +152,8 @@ export function toRollupPlugin(
   }
 }
 
+const rollupNativeFilterSupport = new Map<string, boolean>()
+
 function supportNativeFilter(context: any, framework: 'rollup' | 'rolldown' | 'vite' | 'unloader', hook: Hook<HookFnMap[keyof HookFnMap], any>) {
   // Only Rolldown evaluates composable filters; Vite's dev server would ignore them
   if (typeof hook === 'object' && Array.isArray(hook.filter))
@@ -145,7 +169,12 @@ function supportNativeFilter(context: any, framework: 'rollup' | 'rolldown' | 'v
   if (!rollupVersion)
     return false
 
-  const [major, minor] = rollupVersion.split('.')
-  // https://github.com/rollup/rollup/pull/5909#issuecomment-2798739729
-  return (Number(major) > 4 || (Number(major) === 4 && Number(minor) >= 40))
+  let supported = rollupNativeFilterSupport.get(rollupVersion)
+  if (supported === undefined) {
+    const [major, minor] = rollupVersion.split('.')
+    // https://github.com/rollup/rollup/pull/5909#issuecomment-2798739729
+    supported = Number(major) > 4 || (Number(major) === 4 && Number(minor) >= 40)
+    rollupNativeFilterSupport.set(rollupVersion, supported)
+  }
+  return supported
 }
