@@ -1,4 +1,5 @@
 import { Buffer } from 'node:buffer'
+import { resolve } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import load, { raw } from '../../../../src/webpack/loaders/load'
 
@@ -43,8 +44,27 @@ describe('load function', () => {
     expect(pluginLoadHandler).toHaveBeenCalledWith('test.js')
   })
 
-  it('should preserve leading slash in decoded virtual module id', async () => {
+  it('should not normalize decoded virtual module ids', async () => {
+    for (const virtualId of ['/__virtual/1', '/__virtual//1']) {
+      const pluginLoadHandler = vi.fn().mockResolvedValue('export default 1')
+      await load.call({
+        ...mockLoaderContext,
+        query: {
+          plugin: {
+            load: pluginLoadHandler,
+            __virtualModulePrefix: '/virtual/',
+          },
+        },
+        resource: `/virtual/${encodeURIComponent(virtualId)}`,
+      } as any, '', undefined)
+
+      expect(pluginLoadHandler).toHaveBeenCalledWith(virtualId)
+    }
+  })
+
+  it('should normalize non-virtual absolute resource paths', async () => {
     const pluginLoadHandler = vi.fn().mockResolvedValue('export default 1')
+    const rawPath = `${resolve('/real')}/./sub/../file.js`
     await load.call({
       ...mockLoaderContext,
       query: {
@@ -53,10 +73,10 @@ describe('load function', () => {
           __virtualModulePrefix: '/virtual/',
         },
       },
-      resource: `/virtual/${encodeURIComponent('/__virtual/1')}`,
+      resource: rawPath,
     } as any, '', undefined)
 
-    expect(pluginLoadHandler).toHaveBeenCalledWith('/__virtual/1')
+    expect(pluginLoadHandler).toHaveBeenCalledWith(resolve('/real/file.js'))
   })
 
   it('should call callback with transformed code and map if handler returns an object', async () => {

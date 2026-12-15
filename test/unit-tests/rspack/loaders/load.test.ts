@@ -150,24 +150,48 @@ describe('load', () => {
     expect(Buffer.isBuffer(passedSource) && passedSource.equals(png)).toBe(true)
   })
 
-  it('should preserve leading slash in decoded virtual module id', async () => {
+  it('should not normalize decoded virtual module ids', async () => {
+    for (const virtualId of ['/__virtual/1', '/__virtual//1']) {
+      const asyncMock = vi.fn()
+      const handlerMock = vi.fn().mockResolvedValue('export default 1')
+      const plugin = {
+        load: handlerMock,
+        __virtualModulePrefix: resolve('/virtual'),
+      } as any
+
+      await load.call(
+        {
+          async: () => asyncMock,
+          query: { plugin },
+          resource: encodeVirtualModuleId(virtualId, plugin),
+        } as any,
+        '',
+        undefined,
+      )
+
+      expect(handlerMock).toHaveBeenCalledWith(virtualId)
+    }
+  })
+
+  it('should normalize non-virtual absolute resource paths', async () => {
     const asyncMock = vi.fn()
     const handlerMock = vi.fn().mockResolvedValue('export default 1')
     const plugin = {
       load: handlerMock,
       __virtualModulePrefix: resolve('/virtual'),
     } as any
+    const rawPath = `${resolve('/real')}/./sub/../file.js`
 
     await load.call(
       {
         async: () => asyncMock,
         query: { plugin },
-        resource: encodeVirtualModuleId('/__virtual/1', plugin),
+        resource: rawPath,
       } as any,
       '',
       undefined,
     )
 
-    expect(handlerMock).toHaveBeenCalledWith('/__virtual/1')
+    expect(handlerMock).toHaveBeenCalledWith(resolve('/real/file.js'))
   })
 })

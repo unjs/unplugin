@@ -4,7 +4,7 @@ import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { createUnplugin } from 'unplugin'
-import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { onlyBun } from '../../utils'
 import { build, runRspack, runWebpack, toArray } from '../utils'
 
@@ -191,12 +191,17 @@ describe('virtual ids', () => {
 })
 
 describe('virtual ids with leading slash', () => {
-  const slashRoot = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'unplugin-virtual-slash-')))
-  const slashEntry = path.join(slashRoot, 'entry.js')
-  fs.writeFileSync(
-    slashEntry,
-    'import one from "virtual/1"\nimport two from "virtual/2"\nexport default [one, two]\n',
-  )
+  let slashRoot: string
+  let slashEntry: string
+
+  beforeAll(() => {
+    slashRoot = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'unplugin-virtual-slash-')))
+    slashEntry = path.join(slashRoot, 'entry.js')
+    fs.writeFileSync(
+      slashEntry,
+      'import one from "virtual/1"\nimport two from "virtual/2"\nexport default [one, two]\n',
+    )
+  })
 
   afterAll(() => {
     fs.rmSync(slashRoot, { recursive: true, force: true })
