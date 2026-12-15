@@ -45,18 +45,18 @@ describe('utils.ts', () => {
   })
 
   it('convertWatchEventChange should map events correctly when Added', () => {
-    const actual = convertWatchEventChange('Added' as any)
-    expect(actual).toBe('create')
+    expect(convertWatchEventChange('Added')).toBe('create')
+    expect(convertWatchEventChange('added')).toBe('create')
   })
 
   it('convertWatchEventChange should map events correctly when Updated', () => {
-    const actual = convertWatchEventChange('Updated' as any)
-    expect(actual).toBe('update')
+    expect(convertWatchEventChange('Updated')).toBe('update')
+    expect(convertWatchEventChange('updated')).toBe('update')
   })
 
   it('convertWatchEventChange should map events correctly when Removed', () => {
-    const actual = convertWatchEventChange('Removed' as any)
-    expect(actual).toBe('delete')
+    expect(convertWatchEventChange('Removed')).toBe('delete')
+    expect(convertWatchEventChange('removed')).toBe('delete')
   })
 
   it('isString should correctly identify strings', () => {

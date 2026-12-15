@@ -148,7 +148,43 @@ describe('toFarmPlugin', () => {
       {} as any,
     )
 
-    expect(watchChangeMock).toHaveBeenCalled()
+    expect(watchChangeMock).toHaveBeenCalledTimes(1)
+    expect(watchChangeMock).toHaveBeenCalledWith('test-path', { event: 'create' })
+  })
+
+  it('should invoke watchChange for every entry in updateModules param.paths', async () => {
+    const watchChangeMock = vi.fn()
+    const farmPlugin = toFarmPlugin({
+      name: 'test-plugin',
+      watchChange: watchChangeMock,
+    })
+
+    await farmPlugin.updateModules?.executor(
+      {
+        paths: [
+          ['a.js', 'added'],
+          ['b.js', 'updated'],
+          ['c.js', 'removed'],
+        ],
+      },
+      {} as any,
+    )
+
+    expect(watchChangeMock).toHaveBeenCalledTimes(3)
+    expect(watchChangeMock).toHaveBeenNthCalledWith(1, 'a.js', { event: 'create' })
+    expect(watchChangeMock).toHaveBeenNthCalledWith(2, 'b.js', { event: 'update' })
+    expect(watchChangeMock).toHaveBeenNthCalledWith(3, 'c.js', { event: 'delete' })
+  })
+
+  it('should safely no-op when updateModules param.paths is empty', async () => {
+    const watchChangeMock = vi.fn()
+    const farmPlugin = toFarmPlugin({
+      name: 'test-plugin',
+      watchChange: watchChangeMock,
+    })
+
+    await expect(farmPlugin.updateModules?.executor({ paths: [] }, {} as any)).resolves.toBeUndefined()
+    expect(watchChangeMock).not.toHaveBeenCalled()
   })
 
   it('should handle buildEnd hook', async () => {

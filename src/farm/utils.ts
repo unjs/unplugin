@@ -4,6 +4,7 @@ import path from 'node:path'
 import * as querystring from 'node:querystring'
 
 export type WatchChangeEvents = 'create' | 'update' | 'delete'
+export type FarmWatchEvent = 'added' | 'updated' | 'removed' | 'Added' | 'Updated' | 'Removed'
 
 const ExtToLoader: Record<string, string> = {
   '.js': 'js',
@@ -49,16 +50,19 @@ export function convertEnforceToPriority(value: 'pre' | 'post' | undefined): num
     : defaultPriority
 }
 
-export function convertWatchEventChange(
-  value: WatchChangeEvents,
-): WatchChangeEvents {
-  const watchEventChange = {
-    Added: 'create',
-    Updated: 'update',
-    Removed: 'delete',
-  } as unknown as { [key in WatchChangeEvents]: WatchChangeEvents }
+const WATCH_EVENT_CHANGE: Record<FarmWatchEvent, WatchChangeEvents> = {
+  Added: 'create',
+  Updated: 'update',
+  Removed: 'delete',
+  added: 'create',
+  updated: 'update',
+  removed: 'delete',
+}
 
-  return watchEventChange[value]
+export function convertWatchEventChange(
+  value: FarmWatchEvent,
+): WatchChangeEvents {
+  return WATCH_EVENT_CHANGE[value]
 }
 
 export function isString(variable: unknown): variable is string {
