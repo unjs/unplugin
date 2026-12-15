@@ -11,6 +11,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { onlyBun } from '../../utils'
 import { build, runRspack, runWebpack, toArray } from '../utils'
 
+vi.hoisted(async () => {
+  const { createRequire } = await import('node:module')
+  createRequire(import.meta.url)('./test-src/unrelated-compiler.cjs')
+})
+
 const entryFilePath = path.resolve(__dirname, './test-src/entry.js')
 const externals = ['node:path']
 
@@ -232,6 +237,28 @@ describe('webpack runtime externals', () => {
     expect(transform.mock.calls.map(call => call[1])).not.toContain(target)
   })
 
+  it('supports compilers without a webpack namespace', async () => {
+    const context = createContext('module.exports = require("external-module")\n')
+    const options: UnpluginOptions = {
+      name: 'legacy-compiler-external',
+      resolveId: id => id === 'external-module'
+        ? { id, external: true }
+        : null,
+    }
+    await compile(context, options, {
+      plugins: [
+        {
+          apply(compiler) {
+            Reflect.deleteProperty(compiler, 'webpack')
+          },
+        },
+        createUnplugin(() => options).webpack(),
+      ],
+    })
+    writeRuntimePackage(context, 'external-module')
+    expect(require(path.join(context, 'dist/main.cjs'))).toEqual({ value: 42 })
+  })
+
   it('does not bundle an external file that exists during the build', async () => {
     const context = createContext('module.exports = require("external-module")\n')
     const target = path.join(context, 'runtime.cjs')
@@ -283,7 +310,7 @@ describe('webpack runtime externals', () => {
     await compile(context, {
       name: 'json-runtime-external',
       resolveId: id => id === 'external-module'
-        ? { id: target, external: true }
+        ? { id: pathToFileURL(target).href, external: true }
         : null,
     }, {
       experiments: { outputModule: true },

@@ -9,7 +9,7 @@ import { version as unpluginVersion } from '../../package.json'
 import { normalizeObjectHook } from '../utils/filter'
 import { toArray } from '../utils/general'
 import { createCachedIdFilter, isLoadNarrowed, normalizeAbsolutePath, realContext, transformUse } from '../utils/webpack-like'
-import { contextOptionsFromCompilation, createBuildContext, normalizeMessage } from './context'
+import { contextOptionsFromCompilation, createBuildContext, getExternalModuleConstructor, normalizeMessage } from './context'
 
 const TRANSFORM_LOADER = resolve(
   // eslint-disable-next-line node/no-unsupported-features/node-builtins
@@ -123,7 +123,8 @@ export function getWebpackPlugin<UserOptions = Record<string, never>>(
                   attributes?: Record<string, string>
                   phase?: 0 | 1 | 2
                 }
-                return new compiler.webpack.ExternalModule(
+                const ExternalModule = getExternalModuleConstructor(compiler)
+                return new ExternalModule(
                   external.id,
                   compiler.options.externalsType ?? 'var',
                   external.request,

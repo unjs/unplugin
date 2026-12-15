@@ -23,6 +23,27 @@ export function contextOptionsFromCompilation(compilation: Compilation): Context
 }
 
 const require = createRequire(import.meta.url)
+export function getExternalModuleConstructor(compiler: Compiler): typeof import('webpack').ExternalModule {
+  if (compiler.webpack?.ExternalModule)
+    return compiler.webpack.ExternalModule
+
+  // Webpack 5.0 has no compiler namespace; match its loaded package when several copies coexist.
+  for (const module of Object.values(require.cache)) {
+    const webpack = module?.exports as typeof import('webpack') | undefined
+    if (!webpack || typeof webpack.Compiler !== 'function')
+      continue
+    const prototype = webpack.Compiler.prototype
+    if (prototype
+      && Object.prototype.isPrototypeOf.call(prototype, compiler)
+      && typeof webpack.ExternalModule === 'function') {
+      return webpack.ExternalModule
+    }
+  }
+
+  const webpack = require('webpack') as typeof import('webpack')
+  return webpack.ExternalModule
+}
+
 export function getSource(fileSource: string | Uint8Array): sources.RawSource {
   const webpack = require('webpack')
   return new webpack.sources.RawSource(
