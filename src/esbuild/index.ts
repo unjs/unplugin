@@ -98,7 +98,13 @@ function combineLoaderFilters(loaders: Loader[]): RegExp {
       return /.*/
     sources.add(`(?:${filter.source})`)
   }
-  return new RegExp(Array.from(sources).join('|'), flags)
+  try {
+    return new RegExp(Array.from(sources).join('|'), flags)
+  }
+  catch {
+    // Some JS engines reject valid unions (e.g. duplicate named capture groups before ES2025)
+    return /.*/
+  }
 }
 
 export function getEsbuildPlugin<UserOptions = Record<string, never>>(

@@ -455,6 +455,33 @@ describe('esbuild hook results and filters', () => {
     expect(transformed).toContain(`entry:${resolve(dir, 'entry.js')}`)
   })
 
+  it('handles nested plugins sharing a named capture group across engines', async () => {
+    const transformed: string[] = []
+    const plugin = createUnplugin(() => [
+      {
+        name: 'nested-named-1',
+        esbuild: { onLoadFilter: /(?<part>dep)\.js$/ },
+        transform(code, id) {
+          transformed.push(`n1:${id}`)
+          return `${code}\n/* n1 */`
+        },
+      },
+      {
+        name: 'nested-named-2',
+        esbuild: { onLoadFilter: /(?<part>entry)\.js$/ },
+        transform(code, id) {
+          transformed.push(`n2:${id}`)
+          return `${code}\n/* n2 */`
+        },
+      },
+    ])
+
+    const result = await buildWith(plugin.esbuild())
+    expect(result.outputFiles[0].text).toContain('ORIGINAL_DEP')
+    expect(transformed).toContain(`n1:${resolve(dir, 'dep.js')}`)
+    expect(transformed).toContain(`n2:${resolve(dir, 'entry.js')}`)
+  })
+
   it('skips sourcemap encoding when esbuild sourcemap option is disabled', async () => {
     const toStringSpy = vi.fn(() => JSON.stringify({
       version: 3,
