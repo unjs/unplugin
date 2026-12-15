@@ -14,7 +14,7 @@ import type {
   UnpluginInstance,
   UnpluginOptions,
 } from '../types'
-import type { JsPluginExtended, WatchChangeEvents } from './utils'
+import type { JsPluginExtended } from './utils'
 
 import path from 'node:path'
 import { version as unpluginVersion } from '../../package.json'
@@ -243,7 +243,7 @@ export function toFarmPlugin(plugin: UnpluginOptions, options?: Record<string, a
       async executor(param, context) {
         for (const [modifiedPath, event] of param?.paths ?? []) {
           await _watchChange.call(createFarmContext(context!), modifiedPath, {
-            event: convertWatchEventChange(event as WatchChangeEvents),
+            event: convertWatchEventChange(event),
           })
         }
       },

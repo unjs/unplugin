@@ -142,7 +142,7 @@ describe('toFarmPlugin', () => {
     await farmPlugin.updateModules?.executor(
       {
         paths: [
-          ['test-path', 'Added' as any],
+          ['test-path', 'added'],
         ],
       },
       {} as any,
@@ -162,9 +162,9 @@ describe('toFarmPlugin', () => {
     await farmPlugin.updateModules?.executor(
       {
         paths: [
-          ['a.js', 'Added' as any],
-          ['b.js', 'Updated' as any],
-          ['c.js', 'Removed' as any],
+          ['a.js', 'added'],
+          ['b.js', 'updated'],
+          ['c.js', 'removed'],
         ],
       },
       {} as any,
