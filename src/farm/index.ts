@@ -21,6 +21,7 @@ import { version as unpluginVersion } from '../../package.json'
 
 import { normalizeObjectHook } from '../utils/filter'
 import { toArray } from '../utils/general'
+import { compileHookNativeRustPatterns } from '../utils/native-filter'
 import { createFarmContext, unpluginContext } from './context'
 import {
   appendQuery,
@@ -104,11 +105,13 @@ export function toFarmPlugin(plugin: UnpluginOptions, options?: Record<string, a
     if (options)
       filters = options?.filters ?? []
 
+    const sources = filters.length
+      ? filters
+      : compileHookNativeRustPatterns('resolveId', plugin.resolveId, { pathOnly: false }) ?? ['.*']
+
     farmPlugin.resolve = {
       filters: {
-        sources: filters.length
-          ? filters
-          : ['.*'],
+        sources,
         importers: ['.*'],
       },
       async executor(params: PluginResolveHookParam, context: CompilationContext) {
@@ -156,9 +159,12 @@ export function toFarmPlugin(plugin: UnpluginOptions, options?: Record<string, a
 
   if (plugin.load) {
     const { handler, filter } = normalizeObjectHook('load', plugin.load)
+    const resolvedPaths = (!plugin.loadInclude
+      ? compileHookNativeRustPatterns('load', plugin.load, { pathOnly: true })
+      : undefined) ?? ['.*']
     farmPlugin.load = {
       filters: {
-        resolvedPaths: ['.*'],
+        resolvedPaths,
       },
       async executor(
         params: PluginLoadHookParam,
@@ -192,9 +198,12 @@ export function toFarmPlugin(plugin: UnpluginOptions, options?: Record<string, a
 
   if (plugin.transform) {
     const { handler, filter } = normalizeObjectHook('transform', plugin.transform)
+    const resolvedPaths = (!plugin.transformInclude
+      ? compileHookNativeRustPatterns('transform', plugin.transform, { pathOnly: true })
+      : undefined) ?? ['.*']
     farmPlugin.transform = {
       filters: {
-        resolvedPaths: ['.*'],
+        resolvedPaths,
         moduleTypes: ['.*'],
       },
       async executor(
