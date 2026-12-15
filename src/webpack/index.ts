@@ -8,7 +8,8 @@ import process from 'node:process'
 import { version as unpluginVersion } from '../../package.json'
 import { normalizeObjectHook } from '../utils/filter'
 import { toArray } from '../utils/general'
-import { createCachedIdFilter, isLoadNarrowed, normalizeAbsolutePath, realContext, transformUse } from '../utils/webpack-like'
+import { escapeRegExp } from '../utils/native-filter'
+import { createCachedIdFilter, createLoadRule, createTransformRule, isLoadNarrowed, normalizeAbsolutePath, realContext } from '../utils/webpack-like'
 import { contextOptionsFromCompilation, createBuildContext, normalizeMessage } from './context'
 
 const TRANSFORM_LOADER = resolve(
@@ -245,47 +246,50 @@ export function getWebpackPlugin<UserOptions = Record<string, never>>(
           // load hook
           if (plugin.load) {
             const filter = createCachedIdFilter(() => plugin.load!)
-            compiler.options.module.rules.unshift({
-              include(id) {
+            const virtualPrefixRegex = plugin.resolveId
+              ? new RegExp(`^${escapeRegExp(plugin.__virtualModulePrefix)}`)
+              : undefined
+            compiler.options.module.rules.unshift(createLoadRule({
+              plugin,
+              loadLoader: LOAD_LOADER,
+              shouldLoad(id) {
                 return shouldLoad(id, plugin, externalModules, filter)
               },
-              enforce: plugin.enforce,
-              use: [
-                {
-                  loader: LOAD_LOADER,
-                  options: {
-                    plugin,
-                  },
-                },
-              ],
+              virtualPrefixRegex,
+              // The prefix has no trailing separator, so it also matches real files like `_virtual_helper.json`
+              virtualTypeCondition: virtualPrefixRegex
+                ? {
+                    and: [
+                      virtualPrefixRegex,
+                      (id: string) => !fs.existsSync(id),
+                    ],
+                  }
+                : undefined,
               // A virtual module has no extension to infer its type from, so it is always
               // typed as JavaScript. A real file keeps the type webpack gives it, unless the
               // plugin narrowed `load` with `loadInclude` or an `include` filter: the hook is
               // then expected to turn matched files into JavaScript. Unfiltered and exclude-only
               // hooks also see files they ignore, such as `.json`.
-              rules: [
-                {
-                  include(id) {
-                    // The prefix has no trailing separator, so it also matches real files like `_virtual_helper.json`
-                    const isVirtual = id.startsWith(plugin.__virtualModulePrefix) && !fs.existsSync(id)
-                    return isVirtual || isLoadNarrowed(plugin)
-                  },
-                  type: 'javascript/auto',
+              fallbackTypeRule: {
+                include(id) {
+                  // The prefix has no trailing separator, so it also matches real files like `_virtual_helper.json`
+                  const isVirtual = id.startsWith(plugin.__virtualModulePrefix) && !fs.existsSync(id)
+                  return isVirtual || isLoadNarrowed(plugin)
                 },
-              ],
-            })
+                type: 'javascript/auto',
+              },
+            }) as any)
           }
 
           // transform hook
           if (plugin.transform) {
             // Only the id filter applies here; the loader checks the code filter.
             const filter = createCachedIdFilter(() => plugin.transform!)
-            compiler.options.module.rules.unshift({
-              enforce: plugin.enforce,
-              use(data: { resource?: string, resourceQuery?: string }) {
-                return transformUse(data, plugin, TRANSFORM_LOADER, filter)
-              },
-            })
+            compiler.options.module.rules.unshift(createTransformRule(
+              plugin,
+              TRANSFORM_LOADER,
+              filter,
+            ) as any)
           }
 
           if (plugin.webpack)

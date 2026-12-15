@@ -1,9 +1,10 @@
-import type { RuleSetUseItem } from '@rspack/core'
+import type { RuleSetCondition, RuleSetRule, RuleSetUseItem } from '@rspack/core'
 import type { ResolvedUnpluginOptions, UnpluginOptions } from '../types'
 import type { PluginFilter } from './filter'
 import { realpathSync } from 'node:fs'
 import { isAbsolute, normalize } from 'node:path'
 import { normalizeObjectHook } from './filter'
+import { compileWebpackRuleFilter } from './native-filter'
 
 type IdFilteredHook = NonNullable<UnpluginOptions['load'] | UnpluginOptions['transform']>
 
@@ -47,7 +48,7 @@ export function isLoadNarrowed(plugin: ResolvedUnpluginOptions): boolean {
 }
 
 export function transformUse(
-  data: { resource?: string, resourceQuery?: string },
+  data: { resource?: string, resourceQuery?: string, resourceFragment?: string },
   plugin: ResolvedUnpluginOptions,
   transformLoader: string,
   filter: PluginFilter,
@@ -55,7 +56,7 @@ export function transformUse(
   if (data.resource == null)
     return []
 
-  const id = normalizeAbsolutePath(data.resource + (data.resourceQuery || ''))
+  const id = normalizeAbsolutePath(data.resource + (data.resourceQuery || '') + (data.resourceFragment || ''))
   if (plugin.transformInclude && !plugin.transformInclude(id))
     return []
 
@@ -69,6 +70,172 @@ export function transformUse(
       ident: plugin.name,
     },
   ]
+}
+
+function buildNativeRule(options: {
+  enforce?: 'pre' | 'post'
+  cleanUrlOnly: boolean
+  test?: RuleSetCondition
+  exclude?: RuleSetCondition
+  resourceQuery?: RuleSetCondition
+  primary: RuleSetRule
+  fallback: RuleSetRule
+}): RuleSetRule {
+  const { enforce, cleanUrlOnly, test, exclude, resourceQuery, primary, fallback } = options
+  const nativeConditions: Pick<RuleSetRule, 'test' | 'exclude' | 'resourceQuery'> = {}
+  if (test)
+    nativeConditions.test = test
+  if (exclude)
+    nativeConditions.exclude = exclude
+
+  if (cleanUrlOnly) {
+    if (resourceQuery)
+      nativeConditions.resourceQuery = resourceQuery
+    return {
+      enforce,
+      ...nativeConditions,
+      ...primary,
+    }
+  }
+
+  return {
+    enforce,
+    oneOf: [
+      {
+        resourceQuery: /^$/,
+        resourceFragment: /^$/,
+        ...nativeConditions,
+        ...primary,
+      },
+      { resourceQuery: /./, ...fallback },
+      { resourceFragment: /./, ...fallback },
+    ],
+  }
+}
+
+export function createTransformRule(
+  plugin: ResolvedUnpluginOptions,
+  transformLoader: string,
+  filter: PluginFilter,
+  options?: { supportsCodeFilter?: boolean },
+): RuleSetRule {
+  const compiled = !plugin.transformInclude && plugin.transform
+    ? compileWebpackRuleFilter('transform', plugin.transform)
+    : undefined
+  const hasNativeId = Boolean(compiled && (compiled.include || compiled.exclude || compiled.resourceQuery))
+  const codeFilter = options?.supportsCodeFilter
+    ? compiled?.codeFilter
+    : undefined
+
+  if (!compiled || (!hasNativeId && codeFilter === undefined)) {
+    return {
+      enforce: plugin.enforce,
+      use(data) {
+        return transformUse(data, plugin, transformLoader, filter)
+      },
+    }
+  }
+
+  const staticUse: RuleSetUseItem[] = [
+    {
+      loader: transformLoader,
+      options: { plugin, idFiltered: compiled.exact },
+      ident: plugin.name,
+      ...(codeFilter !== undefined
+        ? { codeFilter }
+        : {}),
+    },
+  ]
+
+  const fallbackUse = (data: { resource?: string, resourceQuery?: string, resourceFragment?: string }) =>
+    transformUse(data, plugin, transformLoader, filter)
+
+  return buildNativeRule({
+    enforce: plugin.enforce,
+    cleanUrlOnly: compiled.cleanUrlOnly,
+    test: compiled.include ?? (compiled.cleanUrlOnly && !compiled.exclude && !compiled.resourceQuery
+      ? /./
+      : undefined),
+    exclude: compiled.exclude,
+    resourceQuery: compiled.resourceQuery,
+    primary: { use: staticUse },
+    fallback: { use: fallbackUse },
+  })
+}
+
+export function createLoadRule(options: {
+  plugin: ResolvedUnpluginOptions
+  loadLoader: string
+  shouldLoad: (id: string) => boolean
+  virtualPrefixRegex?: RegExp
+  virtualTypeCondition?: RuleSetCondition
+  fallbackTypeRule: RuleSetRule
+}): RuleSetRule {
+  const { plugin, loadLoader, shouldLoad, virtualPrefixRegex, virtualTypeCondition, fallbackTypeRule } = options
+  const use: RuleSetUseItem[] = [
+    {
+      loader: loadLoader,
+      options: { plugin },
+    },
+  ]
+
+  const compiled = !plugin.loadInclude && plugin.load
+    ? compileWebpackRuleFilter('load', plugin.load)
+    : undefined
+
+  if (!compiled || (!compiled.include && !compiled.exclude && !compiled.resourceQuery)) {
+    return {
+      enforce: plugin.enforce,
+      include: shouldLoad,
+      use,
+      rules: [fallbackTypeRule],
+    }
+  }
+
+  const narrowed = isLoadNarrowed(plugin)
+  const hasVirtualOrExternal = Boolean(plugin.resolveId && virtualPrefixRegex)
+  const test: RuleSetCondition | undefined = compiled.include && hasVirtualOrExternal
+    ? {
+        or: [compiled.include, virtualPrefixRegex!],
+      }
+    : compiled.include
+  const exclude: RuleSetCondition | undefined = compiled.exclude && hasVirtualOrExternal
+    ? {
+        and: [
+          compiled.exclude,
+          { not: virtualPrefixRegex! },
+        ],
+      }
+    : compiled.exclude
+
+  const typePart: { type?: string, rules?: RuleSetRule[] } = narrowed
+    ? { type: 'javascript/auto' }
+    : hasVirtualOrExternal && virtualTypeCondition
+      ? {
+          rules: [
+            { include: virtualTypeCondition, type: 'javascript/auto' },
+          ],
+        }
+      : {}
+
+  const matchedLeaf: RuleSetRule = { use, ...typePart }
+  const jsFallbackLeaf: RuleSetRule = {
+    rules: [
+      { include: shouldLoad, use, ...typePart },
+    ],
+  }
+
+  return buildNativeRule({
+    enforce: plugin.enforce,
+    cleanUrlOnly: compiled.cleanUrlOnly,
+    test,
+    exclude,
+    resourceQuery: compiled.resourceQuery,
+    primary: hasVirtualOrExternal || !compiled.exact
+      ? jsFallbackLeaf
+      : matchedLeaf,
+    fallback: jsFallbackLeaf,
+  })
 }
 
 /**
