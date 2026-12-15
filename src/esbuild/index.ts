@@ -48,6 +48,24 @@ interface Loader {
   loader?: NonNullable<UnpluginOptions['esbuild']>['loader']
 }
 
+function combineLoaderFilters(loaders: Loader[]): RegExp {
+  let flags: string | undefined
+  const sources = new Set<string>()
+  for (const { options } of loaders) {
+    const filter = options?.filter
+    if (!filter || filter.source === '.*' || filter.source === '(?:)')
+      return /.*/
+    if (filter.flags.includes('g') || filter.flags.includes('y'))
+      return /.*/
+    if (flags === undefined)
+      flags = filter.flags
+    else if (filter.flags !== flags)
+      return /.*/
+    sources.add(`(?:${filter.source})`)
+  }
+  return new RegExp(Array.from(sources).join('|'), flags)
+}
+
 export function getEsbuildPlugin<UserOptions = Record<string, never>>(
   factory: UnpluginFactory<UserOptions>,
 ): UnpluginInstance<UserOptions>['esbuild'] {
@@ -95,7 +113,9 @@ export function getEsbuildPlugin<UserOptions = Record<string, never>>(
 
         build.onLoad(loaders.length === 1
           ? loaders[0].options!
-          : { filter: /.*/ }, async (args) => {
+          : {
+              filter: combineLoaderFilters(loaders),
+            }, async (args) => {
           function checkFilter(options: Loader['options']) {
             return loaders.length === 1 || !options?.filter || options.filter.test(args.path)
           }
@@ -248,13 +268,24 @@ function buildSetup() {
 
       if (plugin.resolveId) {
         const { handler, filter } = normalizeObjectHook('resolveId', plugin.resolveId)
+        let externalList: string[] | undefined
+        let externalLength = -1
+        let externalSet: Set<string> | undefined
         onResolve({ filter: onResolveFilter }, async (args) => {
           const id = args.path
-          if (initialOptions.external?.includes(id)) {
-            // We don't want to call the `resolveId` hook for external modules,
-            // since rollup doesn't do that and we want to
-            // have consistent behaviour across bundlers
-            return
+          const externals = initialOptions.external
+          if (externals?.length) {
+            if (externals !== externalList || externals.length !== externalLength) {
+              externalList = externals
+              externalLength = externals.length
+              externalSet = new Set(externals)
+            }
+            if (externalSet!.has(id)) {
+              // We don't want to call the `resolveId` hook for external modules,
+              // since rollup doesn't do that and we want to
+              // have consistent behaviour across bundlers
+              return
+            }
           }
 
           const isEntry = args.kind === 'entry-point'
@@ -323,7 +354,7 @@ function buildSetup() {
           if (code === undefined)
             return null
 
-          if (map)
+          if (map && initialOptions.sourcemap)
             code = processCodeWithSourceMap(map, code)
 
           // because we use `namespace` to simulate virtual modules，
@@ -342,7 +373,7 @@ function buildSetup() {
       }
 
       if (plugin.transform) {
-        const { handler, filter, idFilter } = normalizeObjectHook('transform', plugin.transform)
+        const { handler, filter, idFilter, codeFilter } = normalizeObjectHook('transform', plugin.transform)
         onTransform({ filter: onLoadFilter }, async (args) => {
           const id = args.path + (args.suffix || '')
           if (plugin.transformInclude && !plugin.transformInclude(id))
@@ -350,8 +381,11 @@ function buildSetup() {
           if (!idFilter(id))
             return
           const code = await args.getContents()
-          if (!filter(id, code))
+          if (codeFilter
+            ? !codeFilter(code)
+            : filter !== idFilter && !filter(id, code)) {
             return
+          }
 
           const { mixedContext, errors, warnings } = createPluginContext(context)
           const result = await handler.call(mixedContext, code, id)
@@ -366,12 +400,15 @@ function buildSetup() {
             contents = result
           }
           else if (typeof result === 'object' && result !== null && result.code != null) {
-            const map = typeof result.map === 'string'
-              ? JSON.parse(result.map)
-              : result.map as SourceMap
-            contents = map
-              ? processCodeWithSourceMap(map, result.code)
-              : result.code
+            if (result.map && initialOptions.sourcemap) {
+              const map = typeof result.map === 'string'
+                ? JSON.parse(result.map)
+                : result.map as SourceMap
+              contents = processCodeWithSourceMap(map, result.code)
+            }
+            else {
+              contents = result.code
+            }
           }
 
           if (contents == null)
