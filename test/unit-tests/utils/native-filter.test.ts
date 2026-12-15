@@ -754,7 +754,7 @@ describe('bundler native filter wiring', () => {
         plugins: [
           plugin.farm(),
         ],
-      }, 'build')
+      }, 'build', 'production')
       const compiler = await createCompiler(config)
       await compiler.compile()
 
