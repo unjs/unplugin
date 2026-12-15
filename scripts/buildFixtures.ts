@@ -11,9 +11,9 @@ const isWin = process.platform === 'win32'
 const binDir = resolve(import.meta.dirname, '../node_modules/.bin')
 
 function bin(name: string): string {
-  return `"${join(binDir, isWin
-    ? `${name}.cmd`
-    : name)}"`
+  if (isWin)
+    return `"${join(binDir, `${name}.cmd`)}"`
+  return `'${join(binDir, name).replace(/'/g, '\'\\\'\'')}'`
 }
 
 interface Bundler {

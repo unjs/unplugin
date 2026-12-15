@@ -56,7 +56,9 @@ export function transformUse(
   if (data.resource == null)
     return []
 
-  const id = normalizeAbsolutePath(data.resource + (data.resourceQuery || '') + (data.resourceFragment || ''))
+  const id = normalizeAbsolutePath(
+    data.resource + (data.resourceQuery || '') + (data.resourceFragment || ''),
+  )
   if (plugin.transformInclude && !plugin.transformInclude(id))
     return []
 

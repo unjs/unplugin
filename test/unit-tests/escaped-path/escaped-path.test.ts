@@ -86,6 +86,63 @@ describe('escaped paths', () => {
       // and a virtual id with a leading `\0` must stay untouched
       expect(seen.load).toContain(virtualId)
     })
+
+    it(`${name}: excludes a module matched by resourceFragment`, async () => {
+      const fragRoot = realpathSync(mkdtempSync(join(tmpdir(), `unplugin-fragment-${name}-`)))
+      try {
+        writeFileSync(join(fragRoot, 'mod.js'), `export default 'mod'`)
+        writeFileSync(join(fragRoot, 'entry.js'), [
+          `import skipped from './mod.js#skip'`,
+          `import kept from './mod.js'`,
+          `console.log(skipped, kept)`,
+        ].join('\n'))
+
+        const transformed: string[] = []
+        const plugin = createUnplugin(() => ({
+          name: 'fragment-exclude',
+          transform: {
+            filter: {
+              id: { exclude: /#skip$/ },
+            },
+            handler(code, id) {
+              transformed.push(id)
+              return code
+            },
+          },
+        }))
+
+        const runConfig = name === 'webpack'
+          ? runWebpack({
+              mode: 'development',
+              context: fragRoot,
+              entry: join(fragRoot, 'entry.js'),
+              output: {
+                path: join(fragRoot, 'dist'),
+              },
+              plugins: [
+                plugin.webpack(),
+              ],
+            })
+          : runRspack({
+              mode: 'development',
+              context: fragRoot,
+              entry: join(fragRoot, 'entry.js'),
+              output: {
+                path: join(fragRoot, 'dist'),
+              },
+              plugins: [
+                plugin.rspack(),
+              ],
+            })
+        await runConfig
+
+        expect(transformed).toContain(join(fragRoot, 'mod.js'))
+        expect(transformed.some(id => id.endsWith('#skip'))).toBe(false)
+      }
+      finally {
+        rmSync(fragRoot, { recursive: true, force: true })
+      }
+    })
   }
 })
 
