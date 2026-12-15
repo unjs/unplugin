@@ -93,6 +93,17 @@ const transformCases: Record<string, TopLevelFilterExpression[]> = {
     exclude(id(/nested/)),
     include(and(id(/\.js/), not(code('42')))),
   ],
+  'code then id': [
+    include(and(code('42'), id(/mod\.js$/))),
+  ],
+  'exclude id then include code': [
+    exclude(id(/nested/)),
+    include(code('42')),
+  ],
+  'include code before exclude id': [
+    include(code('42')),
+    exclude(id(/mod/)),
+  ],
 }
 
 const resolveIdCases: Record<string, TopLevelFilterExpression[]> = {
@@ -140,11 +151,14 @@ describe('composable filter parity with Rolldown', async () => {
       },
     })
 
-    const { filter: evaluate } = normalizeObjectHook('transform', {
+    const { filter: evaluate, idFilter } = normalizeObjectHook('transform', {
       filter,
       handler() {},
     })
     expect(modules.filter(m => evaluate(m.id, m.code)).map(m => m.id).sort()).toEqual(seen.sort())
+    // idFilter must be a sound superset of the matched modules (zero false negatives)
+    for (const matchedId of seen)
+      expect(idFilter(matchedId)).toBe(true)
   })
 
   it.each(Object.entries(idCases))('load: %s', async (_, filter) => {

@@ -47,7 +47,7 @@ export function isLoadNarrowed(plugin: ResolvedUnpluginOptions): boolean {
 }
 
 export function transformUse(
-  data: { resource?: string, resourceQuery?: string },
+  data: { resource?: string, resourceQuery?: string, resourceFragment?: string },
   plugin: ResolvedUnpluginOptions,
   transformLoader: string,
   filter: PluginFilter,
@@ -55,7 +55,9 @@ export function transformUse(
   if (data.resource == null)
     return []
 
-  const id = normalizeAbsolutePath(data.resource + (data.resourceQuery || ''))
+  const id = normalizeAbsolutePath(
+    data.resource + (data.resourceQuery || '') + (data.resourceFragment || ''),
+  )
   if (plugin.transformInclude && !plugin.transformInclude(id))
     return []
 
@@ -65,7 +67,7 @@ export function transformUse(
   return [
     {
       loader: transformLoader,
-      options: { plugin },
+      options: { plugin, idFiltered: true },
       ident: plugin.name,
     },
   ]

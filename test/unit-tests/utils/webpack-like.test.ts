@@ -45,7 +45,7 @@ describe('transformUse', () => {
   const plugin = { name: 'test', __virtualModulePrefix: '/virtual' } as ResolvedUnpluginOptions
   const use = {
     loader: '/loader.mjs',
-    options: { plugin },
+    options: { plugin, idFiltered: true },
     ident: 'test',
   }
 
@@ -53,11 +53,11 @@ describe('transformUse', () => {
     expect(transformUse({}, plugin, '/loader.mjs', () => true)).toEqual([])
   })
 
-  it('returns the loader when the filter accepts the resource and query', () => {
+  it('returns the loader when the filter accepts the resource, query, and fragment', () => {
     const filter = vi.fn(() => true)
     const resource = path.resolve('/a/mod.js')
-    expect(transformUse({ resource, resourceQuery: '?q' }, plugin, '/loader.mjs', filter)).toEqual([use])
-    expect(filter).toHaveBeenCalledWith(`${resource}?q`)
+    expect(transformUse({ resource, resourceQuery: '?q', resourceFragment: '#frag' }, plugin, '/loader.mjs', filter)).toEqual([use])
+    expect(filter).toHaveBeenCalledWith(`${resource}?q#frag`)
   })
 
   it('returns no loader when the filter or transformInclude rejects', () => {

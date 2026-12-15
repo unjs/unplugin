@@ -272,4 +272,29 @@ describe('transform loader', () => {
     expect(handler).toHaveBeenCalledWith('const a = 1', '/path/to/resource')
     expect(mockCallback).toHaveBeenLastCalledWith(null, 'transformed', undefined)
   })
+
+  it('skips re-evaluating id filter when idFiltered is set while still enforcing code filter', async () => {
+    const idPattern = {
+      test: vi.fn(() => false),
+    }
+    Object.setPrototypeOf(idPattern, RegExp.prototype)
+    const handler = vi.fn().mockResolvedValue('transformed')
+    mockLoaderContext.query = {
+      plugin: {
+        transform: {
+          handler,
+          filter: { id: idPattern as unknown as RegExp, code: 'MAGIC' },
+        },
+      },
+      idFiltered: true,
+    }
+
+    await transform.call(mockLoaderContext as any, 'no match here', undefined)
+    expect(idPattern.test).not.toHaveBeenCalled()
+    expect(handler).not.toHaveBeenCalled()
+
+    await transform.call(mockLoaderContext as any, 'contains MAGIC', undefined)
+    expect(idPattern.test).not.toHaveBeenCalled()
+    expect(handler).toHaveBeenCalledTimes(1)
+  })
 })

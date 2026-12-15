@@ -99,7 +99,7 @@ export function toFarmPlugin(plugin: UnpluginOptions, options?: Record<string, a
       return userConfigResolved?.call(this, config)
     }
 
-    const _resolveId = plugin.resolveId
+    const { handler, filter } = normalizeObjectHook('resolveId', plugin.resolveId)
     let filters = []
     if (options)
       filters = options?.filters ?? []
@@ -117,7 +117,6 @@ export function toFarmPlugin(plugin: UnpluginOptions, options?: Record<string, a
           : undefined
         const id = decodeStr(params.source)
 
-        const { handler, filter } = normalizeObjectHook('resolveId', _resolveId)
         if (!filter(id, importer))
           return null
 
@@ -156,7 +155,7 @@ export function toFarmPlugin(plugin: UnpluginOptions, options?: Record<string, a
   }
 
   if (plugin.load) {
-    const _load = plugin.load
+    const { handler, filter } = normalizeObjectHook('load', plugin.load)
     farmPlugin.load = {
       filters: {
         resolvedPaths: ['.*'],
@@ -167,11 +166,9 @@ export function toFarmPlugin(plugin: UnpluginOptions, options?: Record<string, a
       ): Promise<PluginLoadHookResult | null> {
         const resolvedPath = decodeStr(params.resolvedPath)
         const id = appendQuery(resolvedPath, params.query)
-        const loader = formatTransformModuleType(id)
 
         if (plugin.loadInclude && !plugin.loadInclude?.(id))
           return null
-        const { handler, filter } = normalizeObjectHook('load', _load)
         if (!filter(id))
           return null
 
@@ -185,7 +182,7 @@ export function toFarmPlugin(plugin: UnpluginOptions, options?: Record<string, a
 
         const loadFarmResult: PluginLoadHookResult = {
           content: getContentValue(content),
-          moduleType: loader,
+          moduleType: formatTransformModuleType(id),
         }
 
         return loadFarmResult
@@ -194,7 +191,7 @@ export function toFarmPlugin(plugin: UnpluginOptions, options?: Record<string, a
   }
 
   if (plugin.transform) {
-    const _transform = plugin.transform
+    const { handler, filter } = normalizeObjectHook('transform', plugin.transform)
     farmPlugin.transform = {
       filters: {
         resolvedPaths: ['.*'],
@@ -206,12 +203,10 @@ export function toFarmPlugin(plugin: UnpluginOptions, options?: Record<string, a
       ) {
         const resolvedPath = decodeStr(params.resolvedPath)
         const id = appendQuery(resolvedPath, params.query)
-        const loader = formatTransformModuleType(id)
 
         if (plugin.transformInclude && !plugin.transformInclude(id))
           return null
 
-        const { handler, filter } = normalizeObjectHook('transform', _transform)
         if (!filter(id, params.content))
           return null
 
@@ -226,7 +221,7 @@ export function toFarmPlugin(plugin: UnpluginOptions, options?: Record<string, a
 
         const transformFarmResult: PluginTransformHookResult = {
           content: getContentValue(resource),
-          moduleType: loader,
+          moduleType: formatTransformModuleType(id),
           sourceMap: typeof resource === 'object' && typeof resource.map === 'object' && resource.map !== null
             ? JSON.stringify(resource.map)
             : undefined,

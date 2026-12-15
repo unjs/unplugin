@@ -129,20 +129,6 @@ function applyRspackPlugins(
           if (importer?.startsWith(plugin.__virtualModulePrefix))
             importer = decodeURIComponent(importer.slice(plugin.__virtualModulePrefix.length))
 
-          const context = createBuildContext(compiler, compilation)
-          let error: Error | undefined
-          const pluginContext: UnpluginContext = {
-            error(msg) {
-              if (error == null)
-                error = normalizeMessage(msg)
-              else
-                console.error(`unplugin/rspack: multiple errors returned from resolveId hook: ${msg}`)
-            },
-            warn(msg) {
-              console.warn(`unplugin/rspack: warning from resolveId hook: ${msg}`)
-            },
-          }
-
           const hook = plugin.resolveId!
           const cwd = process.cwd()
           let handler: HookFnMap['resolveId']
@@ -159,6 +145,20 @@ function applyRspackPlugins(
           const { filter } = cachedResolveId
           if (!filter(id, importer))
             return
+
+          const context = createBuildContext(compiler, compilation)
+          let error: Error | undefined
+          const pluginContext: UnpluginContext = {
+            error(msg) {
+              if (error == null)
+                error = normalizeMessage(msg)
+              else
+                console.error(`unplugin/rspack: multiple errors returned from resolveId hook: ${msg}`)
+            },
+            warn(msg) {
+              console.warn(`unplugin/rspack: warning from resolveId hook: ${msg}`)
+            },
+          }
 
           const resolveIdResult = await handler.call!({
             ...context,
