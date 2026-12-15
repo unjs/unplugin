@@ -42,6 +42,7 @@ Check repositories above for more details.
 ### Pre-requisites
 
 - Node.js ^20.19.0 or >=22.12.0.
+- Node.js >=22.18.0, if you are using Unloader.
 - webpack 5 or later, if you are using webpack.
 
 ### Install package
@@ -392,9 +393,9 @@ const plugin = createUnplugin(() => ({
 ::: info Notice
 
 1. For bundlers other than Rollup, Rolldown, or Vite, `setParseImpl` must be called to manually provide a parser implementation. Parsers such as [Acorn](https://github.com/acornjs/acorn), [Babel](https://babeljs.io/), or [Oxc](https://oxc.rs/) can be used. `setParseImpl` is process-global (the last call wins across all unplugins in the process).
-2. Currently, [`this.emitFile`](https://rollupjs.org/plugin-development/#thisemitfile) only supports the `EmittedAsset` variant. On esbuild and Bun, files are written directly to disk and `outdir` must be configured (calls are ignored with `outfile` or `write: false`).
-3. On esbuild, `this.addWatchFile` and `this.getWatchFiles` work inside `resolveId`, `load`, and `transform` (forwarded via `watchFiles`). Outside those hooks, `addWatchFile` throws and `getWatchFiles` returns `[]`.
-4. `Bun.build` has no watch mode or `watchFiles` plugin API; `this.addWatchFile` and `this.getWatchFiles` are accepted as in-memory no-op stubs and do not register watched files.
+2. Currently, [`this.emitFile`](https://rollupjs.org/plugin-development/#thisemitfile) only supports the `EmittedAsset` variant. On esbuild and Bun, files are written directly to disk whenever `outdir` is configured (calls are ignored when `outdir` is unset, such as with `outfile`, and esbuild's `write: false` is not checked).
+3. On esbuild, `this.addWatchFile` and `this.getWatchFiles` work inside `resolveId`, `load`, and `transform` (forwarded via `watchFiles`). If `resolveId` or `load` returns `null` or `undefined`, collected watch files are dropped. Outside those hooks, `addWatchFile` throws and `getWatchFiles` returns `[]`.
+4. `Bun.build` has no watch mode or `watchFiles` plugin API; `this.addWatchFile` only records paths in memory (returned by `this.getWatchFiles`) without registering any file watcher.
 5. On Rollup-compatible hosts (`rollup`, `vite`, `rolldown`, `unloader`), `this` is already the native plugin context, so `this.getNativeBuildContext` is omitted. On Rsbuild, it returns `{ framework: 'rspack', ... }` from the underlying Rspack adapter.
 
 :::
@@ -412,7 +413,7 @@ const plugin = createUnplugin(() => ({
 ::: details Notice
 
 1. Rollup supports nested plugins since [v3.1.0](https://github.com/rollup/rollup/releases/tag/v3.1.0). Plugin author should ask users to have a Rollup version of `>=3.1.0` when using nested plugins. For single plugin format, **Unplugin** works for any version of Rollup.
-2. Unloader does not flatten nested plugin arrays in `config.plugins`; spread the returned array (`...plugin()`) when using nested plugins.
+2. Unloader does not flatten nested plugin arrays in `config.plugins`; normalize and spread the returned value (for example `...[plugin()].flat()`) when using nested plugins, since a single-plugin factory result is unwrapped to an object.
 
 :::
 
