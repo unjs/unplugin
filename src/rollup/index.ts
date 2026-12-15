@@ -163,6 +163,9 @@ function supportNativeFilter(context: any, framework: 'rollup' | 'rolldown' | 'v
   if (framework === 'rolldown')
     return true // always supported
 
+  if (framework === 'unloader')
+    return !!context?.meta?.unloaderVersion
+
   const rollupVersion: string | undefined = context?.meta?.rollupVersion
   if (!rollupVersion)
     return false
