@@ -11,6 +11,7 @@ const rollupVersion: string = require('rollup/package.json').version
 const viteVersion: string = require('vite/package.json').version
 const rolldownVersion: string = require('rolldown/package.json').version
 const unloaderVersion: string = require('unloader/package.json').version
+const esbuildVersion: string = require('esbuild/package.json').version
 const webpackVersion: string = require('webpack/package.json').version
 const rspackVersion: string = require('@rspack/core/package.json').version
 const rsbuildVersion: string = require('@rsbuild/core/package.json').version
@@ -141,6 +142,33 @@ describe('framework versions', () => {
     expect(versionsUnloader).toBe(unloaderVersion)
     expect(allVersions).toMatchObject({
       unloader: unloaderVersion,
+      unplugin: expect.any(String),
+    })
+  })
+
+  it('esbuild sets versions.esbuild', async () => {
+    let versionsEsbuild: string | undefined
+    let allVersions: Partial<Record<string, string>> | undefined
+    const plugin = createUnplugin((_options, meta) => ({
+      name: 'framework-versions-esbuild',
+      buildStart() {
+        versionsEsbuild = meta.versions.esbuild
+        allVersions = meta.versions
+      },
+    }))
+
+    await build.esbuild({
+      entryPoints: [entry],
+      bundle: true,
+      write: false,
+      plugins: [
+        plugin.esbuild(),
+      ],
+    })
+
+    expect(versionsEsbuild).toBe(esbuildVersion)
+    expect(allVersions).toMatchObject({
+      esbuild: esbuildVersion,
       unplugin: expect.any(String),
     })
   })

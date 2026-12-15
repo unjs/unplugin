@@ -54,11 +54,14 @@ export function getEsbuildPlugin<UserOptions = Record<string, never>>(
   return (userOptions?: UserOptions): EsbuildPlugin => {
     const meta: UnpluginContextMeta = {
       framework: 'esbuild',
-      versions: { unplugin: unpluginVersion }, // esbuild doesn't expose version to plugins
+      versions: { unplugin: unpluginVersion }, // Will be populated in setup
     }
     const plugins = toArray(factory(userOptions!, meta))
 
     const setupPlugins: EsbuildPlugin['setup'] = async (build) => {
+      if (build.esbuild?.version)
+        meta.versions.esbuild = build.esbuild.version
+
       const setup = buildSetup()
       const loaders: Loader[] = []
 
