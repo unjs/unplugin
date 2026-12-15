@@ -298,6 +298,8 @@ export const bunPlugin = unplugin.bun
 To optimize performance in native bundlers, leverage the `filter` option in `resolveId`, `transform`, and `load`
 hooks to exclude files that don’t require processing.
 
+The filter only controls whether the hook runs on a file. Excluded files are still handled by the bundler normally and are not removed from the bundle.
+
 `resolveId.filter.id` only accepts a `RegExp`.
 
 ```ts twoslash
@@ -324,6 +326,8 @@ const plugin = createUnplugin(() => ({
   }
 }))
 ```
+
+To debug a filter, log `id` inside the hook `handler` to see which files match. If an expected file is not logged, temporarily remove `filter` to confirm the hook is called for it and inspect the exact `id` passed to the hook.
 
 More details can be found in the [Rolldown's documentation](https://rolldown.rs/guide/plugin-development#plugin-hook-filters).
 
