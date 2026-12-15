@@ -14,6 +14,7 @@ import { build, runRspack, runWebpack, toArray } from '../utils'
 vi.hoisted(async () => {
   const { createRequire } = await import('node:module')
   createRequire(import.meta.url)('./test-src/unrelated-compiler.cjs')
+  createRequire(import.meta.url)('./test-src/unrelated-compiler-getter.cjs')
 })
 
 const entryFilePath = path.resolve(__dirname, './test-src/entry.js')
