@@ -254,6 +254,10 @@ export default defineConfig({
 
 :::
 
+In Vite dev mode, `buildEnd` runs when the dev server closes. In webpack,
+it runs during compilation, including rebuilds in watch mode. For cleanup tied
+to a particular bundler's lifecycle, see [Bundler-Specific Logic](#bundler-specific-logic).
+
 ### Usage
 
 ```ts{12-14,16-18} twoslash
@@ -298,6 +302,8 @@ export const bunPlugin = unplugin.bun
 To optimize performance in native bundlers, leverage the `filter` option in `resolveId`, `transform`, and `load`
 hooks to exclude files that don’t require processing.
 
+The filter only controls whether the hook runs on a file. Excluded files are still handled by the bundler normally and are not removed from the bundle.
+
 `resolveId.filter.id` only accepts a `RegExp`.
 
 ```ts twoslash
@@ -324,6 +330,8 @@ const plugin = createUnplugin(() => ({
   }
 }))
 ```
+
+To debug a filter, log `id` inside the hook `handler` to see which files match. If an expected file is not logged, temporarily remove `filter` to confirm the hook is called for it and inspect the exact `id` passed to the hook.
 
 More details can be found in the [Rolldown's documentation](https://rolldown.rs/guide/plugin-development#plugin-hook-filters).
 

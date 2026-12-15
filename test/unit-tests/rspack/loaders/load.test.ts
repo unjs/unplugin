@@ -1,6 +1,8 @@
 import { Buffer } from 'node:buffer'
+import { resolve } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import load, { raw } from '../../../../src/rspack/loaders/load'
+import { encodeVirtualModuleId } from '../../../../src/rspack/utils'
 
 describe('load', () => {
   it('should call callback with source and map when plugin.load is not defined', async () => {
@@ -146,5 +148,50 @@ describe('load', () => {
 
     const [, passedSource] = asyncMock.mock.calls.at(-1)!
     expect(Buffer.isBuffer(passedSource) && passedSource.equals(png)).toBe(true)
+  })
+
+  it('should not normalize decoded virtual module ids', async () => {
+    for (const virtualId of ['/__virtual/1', '/__virtual//1']) {
+      const asyncMock = vi.fn()
+      const handlerMock = vi.fn().mockResolvedValue('export default 1')
+      const plugin = {
+        load: handlerMock,
+        __virtualModulePrefix: resolve('/virtual'),
+      } as any
+
+      await load.call(
+        {
+          async: () => asyncMock,
+          query: { plugin },
+          resource: encodeVirtualModuleId(virtualId, plugin),
+        } as any,
+        '',
+        undefined,
+      )
+
+      expect(handlerMock).toHaveBeenCalledWith(virtualId)
+    }
+  })
+
+  it('should normalize non-virtual absolute resource paths', async () => {
+    const asyncMock = vi.fn()
+    const handlerMock = vi.fn().mockResolvedValue('export default 1')
+    const plugin = {
+      load: handlerMock,
+      __virtualModulePrefix: resolve('/virtual'),
+    } as any
+    const rawPath = `${resolve('/real')}/./sub/../file.js`
+
+    await load.call(
+      {
+        async: () => asyncMock,
+        query: { plugin },
+        resource: rawPath,
+      } as any,
+      '',
+      undefined,
+    )
+
+    expect(handlerMock).toHaveBeenCalledWith(resolve('/real/file.js'))
   })
 })

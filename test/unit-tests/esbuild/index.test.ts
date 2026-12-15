@@ -1,7 +1,7 @@
 import type { Plugin } from 'esbuild'
 import fs from 'node:fs'
 import { resolve } from 'node:path'
-import { build } from 'esbuild'
+import { build, context } from 'esbuild'
 import { describe, expect, it, vi } from 'vitest'
 import { createUnplugin } from '../../../src/index'
 
@@ -74,7 +74,7 @@ describe('esbuild getContents with browser:false stubbed module', () => {
 describe('esbuild hook results and filters', () => {
   const dir = resolve(__dirname, 'fixtures/empty-result')
 
-  function buildWith(plugin: Plugin, entry = 'entry.js') {
+  function buildWith(plugins: Plugin | Plugin[], entry = 'entry.js') {
     return build({
       entryPoints: [
         resolve(dir, entry),
@@ -82,7 +82,9 @@ describe('esbuild hook results and filters', () => {
       bundle: true,
       write: false,
       format: 'esm',
-      plugins: [plugin],
+      plugins: Array.isArray(plugins)
+        ? plugins
+        : [plugins],
     })
   }
 
@@ -99,6 +101,208 @@ describe('esbuild hook results and filters', () => {
 
     const result = await buildWith(plugin.esbuild())
     expect(result.outputFiles[0].text).not.toContain('ORIGINAL_DEP')
+  })
+
+  it.each([undefined, null])('lets a later esbuild loader run when transform returns %s', async (transformResult) => {
+    const inspect = vi.fn()
+    const plugin = createUnplugin(() => ({
+      name: 'inspect-dep',
+      transform: {
+        filter: { id: /dep\.js$/ },
+        handler(code) {
+          inspect(code)
+          this.warn('Inspected dependency')
+          return transformResult
+        },
+      },
+    }))
+    const downstreamLoader: Plugin = {
+      name: 'replace-dep',
+      setup(build) {
+        build.onLoad({ filter: /dep\.js$/ }, () => ({
+          contents: 'export const dep = "DOWNSTREAM_DEP"',
+        }))
+      },
+    }
+
+    const result = await buildWith([
+      plugin.esbuild(),
+      downstreamLoader,
+    ])
+
+    expect(inspect).toHaveBeenCalledWith(expect.stringContaining('ORIGINAL_DEP'))
+    expect(result.outputFiles[0].text).toContain('DOWNSTREAM_DEP')
+    expect(result.warnings.map(warning => warning.text)).toEqual(['Inspected dependency'])
+  })
+
+  it('preserves errors and warnings from an inspection-only transform', async () => {
+    const plugin = createUnplugin(() => ({
+      name: 'inspect-error',
+      transform: {
+        filter: { id: /dep\.js$/ },
+        handler() {
+          this.warn('Inspect warning')
+          this.error('Inspect error')
+        },
+      },
+    }))
+
+    await expect(build({
+      entryPoints: [
+        resolve(dir, 'entry.js'),
+      ],
+      bundle: true,
+      write: false,
+      format: 'esm',
+      logLevel: 'silent',
+      plugins: [
+        plugin.esbuild(),
+      ],
+    })).rejects.toMatchObject({
+      errors: [
+        expect.objectContaining({ text: 'Inspect error' }),
+      ],
+      warnings: [
+        expect.objectContaining({ text: 'Inspect warning' }),
+      ],
+    })
+  })
+
+  it('merges warnings across load and inspection-only transform without dropping loaded contents', async () => {
+    const plugin = createUnplugin(() => [
+      {
+        name: 'custom-loader',
+        load: {
+          filter: { id: /dep\.js$/ },
+          handler() {
+            this.warn('From load')
+            return 'export const dep = "LOADED_DEP"'
+          },
+        },
+      },
+      {
+        name: 'inspect-loaded',
+        transform: {
+          filter: { id: /dep\.js$/ },
+          handler() {
+            this.warn('From transform')
+          },
+        },
+      },
+    ])
+
+    const result = await buildWith(plugin.esbuild())
+    expect(result.outputFiles[0].text).toContain('LOADED_DEP')
+    expect(result.warnings.map(warning => warning.text).sort()).toEqual(['From load', 'From transform'])
+  })
+
+  it('drains deferred warnings between esbuild context rebuilds', async () => {
+    let count = 0
+    const plugin = createUnplugin(() => ({
+      name: 'rebuild-warn',
+      transform: {
+        filter: { id: /dep\.js$/ },
+        handler() {
+          this.warn(`Warning ${++count}`)
+        },
+      },
+    }))
+
+    const ctx = await context({
+      entryPoints: [
+        resolve(dir, 'entry.js'),
+      ],
+      bundle: true,
+      write: false,
+      format: 'esm',
+      logLevel: 'silent',
+      plugins: [
+        plugin.esbuild(),
+      ],
+    })
+    try {
+      const first = await ctx.rebuild()
+      const second = await ctx.rebuild()
+      expect(first.warnings.map(warning => warning.text)).toEqual(['Warning 1'])
+      expect(second.warnings.map(warning => warning.text)).toEqual(['Warning 2'])
+    }
+    finally {
+      await ctx.dispose()
+    }
+  })
+
+  it.each([undefined, null])('loads original source for a resolved file in a plugin namespace when transform returns %s', async (transformResult) => {
+    const inspect = vi.fn()
+    const plugin = createUnplugin(() => ({
+      name: 'resolve-and-inspect',
+      resolveId(id) {
+        if (id === './dep.js')
+          return resolve(dir, 'dep.js')
+      },
+      transform: {
+        filter: { id: /dep\.js$/ },
+        handler(code) {
+          inspect(code)
+          this.warn('Inspected resolved file')
+          return transformResult
+        },
+      },
+    }))
+
+    const result = await buildWith(plugin.esbuild())
+
+    expect(inspect).toHaveBeenCalledWith(expect.stringContaining('ORIGINAL_DEP'))
+    expect(result.outputFiles[0].text).toContain('ORIGINAL_DEP')
+    expect(result.warnings.map(warning => warning.text)).toEqual(['Inspected resolved file'])
+  })
+
+  it('still yields for virtual modules owned by a downstream esbuild plugin', async () => {
+    const plugin = createUnplugin(() => ({
+      name: 'inspect-virtual',
+      transform: {
+        filter: { id: /virtual:empty/ },
+        handler() {},
+      },
+    }))
+    const downstreamVirtual: Plugin = {
+      name: 'downstream-virtual',
+      setup(build) {
+        build.onResolve({ filter: /^virtual:empty$/ }, args => ({
+          path: args.path,
+          namespace: 'downstream-virtual',
+        }))
+        build.onLoad({ filter: /.*/, namespace: 'downstream-virtual' }, () => ({
+          contents: 'console.log("FROM_DOWNSTREAM_VIRTUAL")',
+        }))
+      },
+    }
+
+    const result = await buildWith([
+      plugin.esbuild(),
+      downstreamVirtual,
+    ], 'virtual-entry.js')
+
+    expect(result.outputFiles[0].text).toContain('FROM_DOWNSTREAM_VIRTUAL')
+  })
+
+  it('yields when transform returns an object without code', async () => {
+    const customLoader = vi.fn(() => 'js' as const)
+    const plugin = createUnplugin(() => ({
+      name: 'empty-object-transform',
+      esbuild: {
+        loader: customLoader,
+      },
+      transform: {
+        filter: { id: /dep\.js$/ },
+        handler() {
+          return {} as any
+        },
+      },
+    }))
+
+    const result = await buildWith(plugin.esbuild())
+    expect(customLoader).not.toHaveBeenCalled()
+    expect(result.outputFiles[0].text).toContain('ORIGINAL_DEP')
   })
 
   it('keeps an empty-string load result for a virtual module', async () => {
