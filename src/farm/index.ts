@@ -92,11 +92,11 @@ export function toFarmPlugin(plugin: UnpluginOptions, options?: Record<string, a
   if (plugin.resolveId) {
     let root: string | undefined
     const userConfigResolved = farmPlugin.configResolved
-    farmPlugin.configResolved = (config) => {
+    farmPlugin.configResolved = function (this: unknown, config) {
       const resolvedRoot = config?.root || config?.compilation?.root
       if (resolvedRoot)
         root = path.resolve(resolvedRoot)
-      return userConfigResolved?.call(farmPlugin, config)
+      return userConfigResolved?.call(this, config)
     }
 
     const _resolveId = plugin.resolveId
@@ -113,9 +113,7 @@ export function toFarmPlugin(plugin: UnpluginOptions, options?: Record<string, a
       },
       async executor(params: PluginResolveHookParam, context: CompilationContext) {
         const importer = params.importer
-          ? root
-            ? path.resolve(root, params.importer)
-            : path.resolve(params.importer)
+          ? path.resolve(root ?? process.cwd(), params.importer)
           : undefined
         const id = decodeStr(params.source)
 

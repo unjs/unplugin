@@ -317,6 +317,7 @@ describe('toFarmPlugin', () => {
     await plugin.configResolved?.(resolvedConfig)
     expect(userConfigResolved).toHaveBeenCalledTimes(1)
     expect(userConfigResolved).toHaveBeenCalledWith(resolvedConfig)
+    expect(userConfigResolved.mock.contexts[0]).toBe(plugin)
 
     await plugin.resolve?.executor(
       { source: './sibling.js', importer: 'src/nested/entry.js', kind: 'import' },
@@ -326,6 +327,26 @@ describe('toFarmPlugin', () => {
     expect(resolveIdMock).toHaveBeenCalledWith(
       './sibling.js',
       path.resolve(farmRoot, 'src/nested/entry.js'),
+      { isEntry: false },
+    )
+  })
+
+  it('resolveId resolves relative config.root before resolving importer', async () => {
+    const resolveIdMock = vi.fn(() => null)
+    const farmPlugin = toFarmPlugin({
+      name: 'test-plugin',
+      resolveId: resolveIdMock,
+    })
+
+    await farmPlugin.configResolved?.({ root: 'app' } as any)
+    await farmPlugin.resolve?.executor(
+      { source: './sibling.js', importer: 'src/entry.js', kind: 'import' },
+      {} as any,
+    )
+
+    expect(resolveIdMock).toHaveBeenCalledWith(
+      './sibling.js',
+      path.resolve('app', 'src/entry.js'),
       { isEntry: false },
     )
   })
