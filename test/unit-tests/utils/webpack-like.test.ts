@@ -45,7 +45,7 @@ describe('transformUse', () => {
   const plugin = { name: 'test', __virtualModulePrefix: '/virtual' } as ResolvedUnpluginOptions
   const use = {
     loader: '/loader.mjs',
-    options: { plugin },
+    options: { plugin, idFiltered: true },
     ident: 'test',
   }
 

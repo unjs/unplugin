@@ -144,6 +144,23 @@ export function getWebpackPlugin<UserOptions = Record<string, never>>(
                       if (importer?.startsWith(plugin.__virtualModulePrefix))
                         importer = decodeURIComponent(importer.slice(plugin.__virtualModulePrefix.length))
 
+                      const hook = plugin.resolveId!
+                      const cwd = process.cwd()
+                      let handler: HookFnMap['resolveId']
+                      if (cachedResolveId?.hook === hook && cachedResolveId.cwd === cwd) {
+                        handler = typeof hook === 'function'
+                          ? hook
+                          : hook.handler
+                      }
+                      else {
+                        const normalized = normalizeObjectHook('resolveId', hook)
+                        handler = normalized.handler
+                        cachedResolveId = { hook, cwd, filter: normalized.filter }
+                      }
+                      const { filter } = cachedResolveId
+                      if (!filter(id, importer))
+                        return callback()
+
                       // call hook
                       // resolveContext.fileDependencies is typed as a WriteOnlySet, so make our own copy here
                       // so we can return it from getWatchFiles.
@@ -169,23 +186,6 @@ export function getWebpackPlugin<UserOptions = Record<string, never>>(
                           console.warn(`unplugin/webpack: warning from resolveId hook: ${msg}`)
                         },
                       }
-
-                      const hook = plugin.resolveId!
-                      const cwd = process.cwd()
-                      let handler: HookFnMap['resolveId']
-                      if (cachedResolveId?.hook === hook && cachedResolveId.cwd === cwd) {
-                        handler = typeof hook === 'function'
-                          ? hook
-                          : hook.handler
-                      }
-                      else {
-                        const normalized = normalizeObjectHook('resolveId', hook)
-                        handler = normalized.handler
-                        cachedResolveId = { hook, cwd, filter: normalized.filter }
-                      }
-                      const { filter } = cachedResolveId
-                      if (!filter(id, importer))
-                        return callback()
 
                       const resolveIdResult = await handler.call!({
                         ...context,

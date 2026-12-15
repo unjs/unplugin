@@ -65,7 +65,7 @@ export function transformUse(
   return [
     {
       loader: transformLoader,
-      options: { plugin },
+      options: { plugin, idFiltered: true },
       ident: plugin.name,
     },
   ]

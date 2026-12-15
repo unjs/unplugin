@@ -1,7 +1,7 @@
 import type { Buffer } from 'node:buffer'
 import type { LoaderContext } from 'webpack'
 import type { HookFnMap, ResolvedUnpluginOptions } from '../../types'
-import type { TransformHookFilter } from '../../utils/filter'
+import type { PluginFilter, TransformHookFilter } from '../../utils/filter'
 import { normalizeObjectHook } from '../../utils/filter'
 import { mergeSourceMaps } from '../../utils/sourcemap'
 import { unescapeResourcePath } from '../../utils/webpack-like'
@@ -9,7 +9,7 @@ import { createBuildContext, createContext } from '../context'
 
 const filters = new WeakMap<
   NonNullable<ResolvedUnpluginOptions['transform']>,
-  { cwd: string, filter: TransformHookFilter }
+  { cwd: string, filter: TransformHookFilter, idFilter: PluginFilter, codeFilter?: PluginFilter | undefined }
 >()
 
 // Receive the source as a Buffer so that files the transform hook does not handle, like images and
@@ -20,12 +20,11 @@ export const raw = true
 export default async function transform(this: LoaderContext<any>, source: string | Buffer, map: any): Promise<void> {
   const callback = this.async()
 
-  const { plugin } = this.query as { plugin: ResolvedUnpluginOptions }
+  const { plugin, idFiltered } = this.query as { plugin: ResolvedUnpluginOptions, idFiltered?: boolean }
   if (!plugin?.transform)
     return callback(null, source, map)
 
   const id = unescapeResourcePath(this.resource, 'webpack')
-  const context = createContext(this)
   const hook = plugin.transform
   const cwd = process.cwd()
   let cached = filters.get(hook)
@@ -38,15 +37,28 @@ export default async function transform(this: LoaderContext<any>, source: string
   else {
     const normalized = normalizeObjectHook('transform', hook)
     handler = normalized.handler
-    cached = { cwd, filter: normalized.filter }
+    cached = {
+      cwd,
+      filter: normalized.filter,
+      idFilter: normalized.idFilter,
+      codeFilter: normalized.codeFilter,
+    }
     filters.set(hook, cached)
   }
-  const { filter } = cached
+  const { filter, idFilter, codeFilter } = cached
+  if (!idFiltered && !idFilter(id))
+    return callback(null, source, map)
+
   const code = typeof source === 'string'
     ? source
     : source.toString('utf-8')
-  if (!filter(id, code))
+  if (codeFilter
+    ? !codeFilter(code)
+    : filter !== idFilter && !filter(id, code)) {
     return callback(null, source, map)
+  }
+
+  const context = createContext(this)
 
   try {
     const res = await handler.call(
