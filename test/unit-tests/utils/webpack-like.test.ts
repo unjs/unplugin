@@ -1,7 +1,8 @@
 import type { ResolvedUnpluginOptions } from '../../../src/types'
 import path from 'node:path'
+import { exclude, id, include } from 'unplugin/utils/filter'
 import { describe, expect, it, vi } from 'vitest'
-import { createCachedIdFilter, normalizeAbsolutePath, transformUse, unescapeResourcePath } from '../../../src/utils/webpack-like'
+import { createCachedIdFilter, isLoadNarrowed, normalizeAbsolutePath, transformUse, unescapeResourcePath } from '../../../src/utils/webpack-like'
 
 describe('normalizeAbsolutePath', () => {
   it('leaves relative ids alone and normalizes absolute ones', () => {
@@ -72,5 +73,138 @@ describe('createCachedIdFilter', () => {
     }
     expect(filter('/a/mod.ts')).toBe(true)
     expect(reads).toBe(2)
+  })
+})
+
+describe('isLoadNarrowed', () => {
+  const handler = () => null
+  const plugin = (opts: Partial<ResolvedUnpluginOptions>) =>
+    ({ name: 'test', __virtualModulePrefix: '/virtual', ...opts }) as ResolvedUnpluginOptions
+
+  it('returns false for unfiltered, empty, and exclude-only load hooks', () => {
+    expect(isLoadNarrowed(plugin({}))).toBe(false)
+    expect(isLoadNarrowed(plugin({ load: handler }))).toBe(false)
+    expect(isLoadNarrowed(plugin({
+      load: { handler },
+    }))).toBe(false)
+    expect(isLoadNarrowed(plugin({
+      load: { filter: {}, handler },
+    }))).toBe(false)
+    expect(isLoadNarrowed(plugin({
+      load: { filter: [], handler },
+    }))).toBe(false)
+    expect(isLoadNarrowed(plugin({
+      load: {
+        filter: { id: '' },
+        handler,
+      },
+    }))).toBe(false)
+    expect(isLoadNarrowed(plugin({
+      load: {
+        filter: { id: [] },
+        handler,
+      },
+    }))).toBe(false)
+    expect(isLoadNarrowed(plugin({
+      load: {
+        filter: { id: {} },
+        handler,
+      },
+    }))).toBe(false)
+    expect(isLoadNarrowed(plugin({
+      load: {
+        filter: {
+          id: { include: [] },
+        },
+        handler,
+      },
+    }))).toBe(false)
+    expect(isLoadNarrowed(plugin({
+      load: {
+        filter: {
+          id: { include: '' },
+        },
+        handler,
+      },
+    }))).toBe(false)
+    expect(isLoadNarrowed(plugin({
+      load: {
+        filter: {
+          id: { exclude: /node_modules/ },
+        },
+        handler,
+      },
+    }))).toBe(false)
+    expect(isLoadNarrowed(plugin({
+      load: {
+        filter: [
+          exclude(id(/node_modules/)),
+        ],
+        handler,
+      },
+    }))).toBe(false)
+  })
+
+  it('returns true for loadInclude and non-empty include filters', () => {
+    expect(isLoadNarrowed(plugin({
+      load: handler,
+      loadInclude: () => true,
+    }))).toBe(true)
+    expect(isLoadNarrowed(plugin({
+      load: {
+        filter: { id: /\.json$/ },
+        handler,
+      },
+    }))).toBe(true)
+    expect(isLoadNarrowed(plugin({
+      load: {
+        filter: { id: '**/*.json' },
+        handler,
+      },
+    }))).toBe(true)
+    expect(isLoadNarrowed(plugin({
+      load: {
+        filter: {
+          id: [/\.json$/],
+        },
+        handler,
+      },
+    }))).toBe(true)
+    expect(isLoadNarrowed(plugin({
+      load: {
+        filter: {
+          id: { include: /\.json$/ },
+        },
+        handler,
+      },
+    }))).toBe(true)
+    expect(isLoadNarrowed(plugin({
+      load: {
+        filter: {
+          id: {
+            include: ['**/*.json'],
+            exclude: /node_modules/,
+          },
+        },
+        handler,
+      },
+    }))).toBe(true)
+    expect(isLoadNarrowed(plugin({
+      load: {
+        filter: [
+          include(id(/\.json$/)),
+        ],
+        handler,
+      },
+    }))).toBe(true)
+    expect(isLoadNarrowed(plugin({
+      load: {
+        filter: [
+          exclude(id(/node_modules/)),
+          include(id(/\.json$/)),
+        ],
+        handler,
+      },
+    }))).toBe(true)
   })
 })

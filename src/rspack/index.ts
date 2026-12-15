@@ -218,23 +218,22 @@ function applyRspackPlugins(
     // load hook
     if (plugin.load) {
       const filter = createCachedIdFilter(() => plugin.load!)
-      const shouldLoad = (id: string): boolean => {
-        if (isVirtualModuleId(id, plugin))
-          id = decodeVirtualModuleId(id, plugin)
-
-        // load include filter
-        if (plugin.loadInclude && !plugin.loadInclude(id))
-          return false
-
-        if (!filter(id))
-          return false
-
-        // Don't run load hook for external modules
-        return !externalModules.has(id)
-      }
       compiler.options.module.rules.unshift({
         enforce: plugin.enforce,
-        include: shouldLoad,
+        include(id) {
+          if (isVirtualModuleId(id, plugin))
+            id = decodeVirtualModuleId(id, plugin)
+
+          // load include filter
+          if (plugin.loadInclude && !plugin.loadInclude(id))
+            return false
+
+          if (!filter(id))
+            return false
+
+          // Don't run load hook for external modules
+          return !externalModules.has(id)
+        },
         use: [
           {
             loader: LOAD_LOADER,
@@ -243,14 +242,17 @@ function applyRspackPlugins(
             },
           },
         ],
-      })
-      // A virtual module has no extension to infer its type from, so it is always
-      // typed as JavaScript. A real file keeps the type rspack gives it, unless the
-      // plugin limited `load` to some files: the hook is then expected to turn them
-      // into JavaScript. An unfiltered hook also sees files it ignores, such as `.json`.
-      compiler.options.module.rules.unshift({
-        include: id => shouldLoad(id) && (isVirtualModuleId(id, plugin) || isLoadNarrowed(plugin)),
-        type: 'javascript/auto',
+        // A virtual module has no extension to infer its type from, so it is always
+        // typed as JavaScript. A real file keeps the type rspack gives it, unless the
+        // plugin narrowed `load` with `loadInclude` or an `include` filter: the hook is
+        // then expected to turn matched files into JavaScript. Unfiltered and exclude-only
+        // hooks also see files they ignore, such as `.json`.
+        rules: [
+          {
+            include: id => isVirtualModuleId(id, plugin) || isLoadNarrowed(plugin),
+            type: 'javascript/auto',
+          },
+        ],
       })
     }
 

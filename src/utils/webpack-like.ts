@@ -19,8 +19,9 @@ export function createCachedIdFilter(getHook: () => IdFilteredHook): PluginFilte
 }
 
 /**
- * Whether the plugin limited its `load` hook to some files, with `loadInclude` or a `filter`.
- * An unfiltered hook sees every module, including ones it has nothing to say about.
+ * Whether the plugin narrowed its `load` hook to specific files with `loadInclude`
+ * or a non-empty `include` filter. Unfiltered and exclude-only hooks match every
+ * other module, including typed real files like `.json` that they ignore.
  */
 export function isLoadNarrowed(plugin: ResolvedUnpluginOptions): boolean {
   if (plugin.loadInclude)
@@ -29,9 +30,19 @@ export function isLoadNarrowed(plugin: ResolvedUnpluginOptions): boolean {
   if (!hook || typeof hook === 'function')
     return false
   const filter = hook.filter
-  return Array.isArray(filter)
-    ? filter.length > 0
-    : filter?.id != null
+  if (!filter)
+    return false
+  if (Array.isArray(filter))
+    return filter.some(expr => expr.kind === 'include')
+  const id = filter.id
+  if (!id)
+    return false
+  const include = typeof id === 'string' || id instanceof RegExp || Array.isArray(id)
+    ? id
+    : id.include
+  return Array.isArray(include)
+    ? include.length > 0
+    : Boolean(include)
 }
 
 export function transformUse(

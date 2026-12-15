@@ -2,25 +2,72 @@ import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { createUnplugin } from 'unplugin'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { exclude, id, include } from 'unplugin/utils/filter'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { runRspack, runWebpack } from '../utils'
 
-// An unfiltered `load` hook that only has something to say about its virtual module.
-const plugin = createUnplugin(() => ({
-  name: 'unfiltered-load',
-  resolveId(id) {
-    return id === 'virtual/config.json'
-      ? id
-      : null
-  },
-  load(id) {
-    return id === 'virtual/config.json'
-      ? 'export default { name: \'virtual\' }'
-      : null
-  },
-}))
+function buildOptions(dir: string) {
+  return {
+    mode: 'development' as const,
+    context: dir,
+    entry: path.join(dir, 'entry.js'),
+    output: {
+      path: path.join(dir, 'dist'),
+      filename: 'main.js',
+    },
+  }
+}
 
-describe('unfiltered load hook leaves the module type of real files alone', () => {
+function loadVirtual(moduleId: string) {
+  return moduleId === 'virtual/config.json'
+    ? 'export default { name: \'virtual\' }'
+    : null
+}
+
+function resolveVirtual(moduleId: string) {
+  return moduleId === 'virtual/config.json'
+    ? moduleId
+    : null
+}
+
+// Hooks without an `include` filter match every other module, so they must leave real files' module types alone.
+const broadHooks = {
+  'unfiltered': createUnplugin(() => ({
+    name: 'unfiltered-load',
+    resolveId: resolveVirtual,
+    load: loadVirtual,
+  })),
+  'empty filter': createUnplugin(() => ({
+    name: 'empty-filter-load',
+    resolveId: resolveVirtual,
+    load: {
+      filter: { id: [] },
+      handler: loadVirtual,
+    },
+  })),
+  'exclude-only object filter': createUnplugin(() => ({
+    name: 'exclude-object-filter-load',
+    resolveId: resolveVirtual,
+    load: {
+      filter: {
+        id: { exclude: /node_modules/ },
+      },
+      handler: loadVirtual,
+    },
+  })),
+  'exclude-only composable filter': createUnplugin(() => ({
+    name: 'exclude-composable-filter-load',
+    resolveId: resolveVirtual,
+    load: {
+      filter: [
+        exclude(id(/node_modules/)),
+      ],
+      handler: loadVirtual,
+    },
+  })),
+}
+
+describe.each(Object.entries(broadHooks))('%s load hook leaves the module type of real files alone', (_name, plugin) => {
   let dir: string
 
   beforeEach(() => {
@@ -35,36 +82,30 @@ describe('unfiltered load hook leaves the module type of real files alone', () =
     fs.rmSync(dir, { recursive: true, force: true })
   })
 
-  function options() {
-    return {
-      mode: 'development' as const,
-      context: dir,
-      entry: path.join(dir, 'entry.js'),
-      output: {
-        path: path.join(dir, 'dist'),
-        filename: 'main.js',
-      },
-    }
-  }
-
   it('webpack', async () => {
     await runWebpack({
-      ...options(),
+      ...buildOptions(dir),
       plugins: [
         plugin.webpack(),
       ],
     })
-    expect(fs.readFileSync(path.join(dir, 'dist/main.js'), 'utf8')).toContain('helper')
+    const output = fs.readFileSync(path.join(dir, 'dist/main.js'), 'utf8')
+    expect(output).toContain('unplugin')
+    expect(output).toContain('helper')
+    expect(output).toContain('virtual')
   })
 
   it('rspack', async () => {
     await runRspack({
-      ...options(),
+      ...buildOptions(dir),
       plugins: [
         plugin.rspack(),
       ],
     })
-    expect(fs.readFileSync(path.join(dir, 'dist/main.js'), 'utf8')).toContain('helper')
+    const output = fs.readFileSync(path.join(dir, 'dist/main.js'), 'utf8')
+    expect(output).toContain('unplugin')
+    expect(output).toContain('helper')
+    expect(output).toContain('virtual')
   })
 })
 
@@ -72,15 +113,24 @@ describe('unfiltered load hook leaves the module type of real files alone', () =
 // the `javascript/auto` type, so a hook limited to such files has to get it.
 const toJs = () => 'export default { name: \'from-load\' }'
 const narrowedHooks = {
-  loadInclude: createUnplugin(() => ({
+  'loadInclude': createUnplugin(() => ({
     name: 'load-include',
-    loadInclude: id => id.endsWith('data.json'),
+    loadInclude: moduleId => moduleId.endsWith('data.json'),
     load: toJs,
   })),
-  filter: createUnplugin(() => ({
+  'object filter': createUnplugin(() => ({
     name: 'load-filter',
     load: {
       filter: { id: /data\.json$/ },
+      handler: toJs,
+    },
+  })),
+  'composable filter': createUnplugin(() => ({
+    name: 'load-composable-filter',
+    load: {
+      filter: [
+        include(id(/data\.json$/)),
+      ],
       handler: toJs,
     },
   })),
@@ -99,21 +149,9 @@ describe.each(Object.entries(narrowedHooks))('load hook limited with %s turns a 
     fs.rmSync(dir, { recursive: true, force: true })
   })
 
-  function options() {
-    return {
-      mode: 'development' as const,
-      context: dir,
-      entry: path.join(dir, 'entry.js'),
-      output: {
-        path: path.join(dir, 'dist'),
-        filename: 'main.js',
-      },
-    }
-  }
-
   it('webpack', async () => {
     await runWebpack({
-      ...options(),
+      ...buildOptions(dir),
       plugins: [
         narrowed.webpack(),
       ],
@@ -123,11 +161,57 @@ describe.each(Object.entries(narrowedHooks))('load hook limited with %s turns a 
 
   it('rspack', async () => {
     await runRspack({
-      ...options(),
+      ...buildOptions(dir),
       plugins: [
         narrowed.rspack(),
       ],
     })
     expect(fs.readFileSync(path.join(dir, 'dist/main.js'), 'utf8')).toContain('from-load')
+  })
+})
+
+describe('load rule evaluates loadInclude once per resource', () => {
+  let dir: string
+
+  beforeEach(() => {
+    dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'unplugin-module-type-')))
+    fs.writeFileSync(path.join(dir, 'data.json'), '{ "name": "original" }\n')
+    fs.writeFileSync(path.join(dir, 'entry.js'), 'import data from \'./data.json\'\nconsole.log(data.name)\n')
+  })
+
+  afterEach(() => {
+    fs.rmSync(dir, { recursive: true, force: true })
+  })
+
+  it('webpack', async () => {
+    const loadInclude = vi.fn((moduleId: string) => moduleId.endsWith('data.json'))
+    const plugin = createUnplugin(() => ({
+      name: 'single-eval',
+      loadInclude,
+      load: toJs,
+    }))
+    await runWebpack({
+      ...buildOptions(dir),
+      plugins: [
+        plugin.webpack(),
+      ],
+    })
+    expect(loadInclude.mock.calls.filter(([moduleId]) => moduleId.endsWith('data.json'))).toHaveLength(1)
+  })
+
+  it('rspack', async () => {
+    const loadInclude = vi.fn((moduleId: string) => moduleId.endsWith('data.json'))
+    const plugin = createUnplugin(() => ({
+      name: 'single-eval',
+      loadInclude,
+      load: toJs,
+    }))
+    await runRspack({
+      ...buildOptions(dir),
+      plugins: [
+        plugin.rspack(),
+      ],
+    })
+    expect(loadInclude.mock.calls.filter(([moduleId]) => moduleId.endsWith('data.json'))).toHaveLength(1)
   })
 })

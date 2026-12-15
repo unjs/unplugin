@@ -258,20 +258,21 @@ export function getWebpackPlugin<UserOptions = Record<string, never>>(
                   },
                 },
               ],
-            })
-            // A virtual module has no extension to infer its type from, so it is always
-            // typed as JavaScript. A real file keeps the type webpack gives it, unless the
-            // plugin limited `load` to some files: the hook is then expected to turn them
-            // into JavaScript. An unfiltered hook also sees files it ignores, such as `.json`.
-            compiler.options.module.rules.unshift({
-              include(id) {
-                if (!shouldLoad(id, plugin, externalModules, filter))
-                  return false
-                // The prefix has no trailing separator, so it also matches real files like `_virtual_helper.json`
-                const isVirtual = id.startsWith(plugin.__virtualModulePrefix) && !fs.existsSync(id)
-                return isVirtual || isLoadNarrowed(plugin)
-              },
-              type: 'javascript/auto',
+              // A virtual module has no extension to infer its type from, so it is always
+              // typed as JavaScript. A real file keeps the type webpack gives it, unless the
+              // plugin narrowed `load` with `loadInclude` or an `include` filter: the hook is
+              // then expected to turn matched files into JavaScript. Unfiltered and exclude-only
+              // hooks also see files they ignore, such as `.json`.
+              rules: [
+                {
+                  include(id) {
+                    // The prefix has no trailing separator, so it also matches real files like `_virtual_helper.json`
+                    const isVirtual = id.startsWith(plugin.__virtualModulePrefix) && !fs.existsSync(id)
+                    return isVirtual || isLoadNarrowed(plugin)
+                  },
+                  type: 'javascript/auto',
+                },
+              ],
             })
           }
 
