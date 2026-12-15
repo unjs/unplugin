@@ -19,13 +19,13 @@ const bundlers: Bundler[] = isBun
       { name: 'bun', command: 'bun bun.config.js', color: c.magentaBright.inverse.bold },
     ]
   : [
-      { name: 'vite', command: 'npx vite build', color: c.yellow.inverse.bold },
-      { name: 'rollup', command: 'npx rollup --bundleConfigAsCjs -c', color: c.red.inverse.bold },
-      { name: 'webpack', command: 'npx webpack', color: c.blue.inverse.bold },
+      { name: 'vite', command: 'pnpm exec vite build', color: c.yellow.inverse.bold },
+      { name: 'rollup', command: 'pnpm exec rollup --bundleConfigAsCjs -c', color: c.red.inverse.bold },
+      { name: 'webpack', command: 'pnpm exec webpack', color: c.blue.inverse.bold },
       { name: 'esbuild', command: 'node esbuild.config.js', color: c.yellow.inverse.bold },
-      { name: 'rspack', command: 'npx rspack', color: c.cyan.inverse.bold },
-      { name: 'rsbuild', command: 'npx rsbuild build', color: c.cyanBright.inverse.bold },
-      { name: 'farm', command: 'npx farm build', color: c.magenta.inverse.bold },
+      { name: 'rspack', command: 'pnpm exec rspack', color: c.cyan.inverse.bold },
+      { name: 'rsbuild', command: 'pnpm exec rsbuild build', color: c.cyanBright.inverse.bold },
+      { name: 'farm', command: 'pnpm exec farm build', color: c.magenta.inverse.bold },
     ]
 
 const dir = resolve(import.meta.dirname, '../test/fixtures')
