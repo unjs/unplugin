@@ -1,5 +1,11 @@
-import type { VitePlugin } from 'unplugin'
+import type { UnpluginOptions, VitePlugin } from 'unplugin'
+import type { Configuration } from 'webpack'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
 import * as path from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { runInNewContext } from 'node:vm'
 import { createUnplugin } from 'unplugin'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { onlyBun } from '../../utils'
@@ -160,5 +166,174 @@ describe('load hook should not be called when resolveId hook returned `external:
     })
 
     checkHookCalls()
+  })
+})
+
+describe('webpack runtime externals', () => {
+  const contexts: string[] = []
+  const require = createRequire(import.meta.url)
+
+  afterEach(() => {
+    for (const context of contexts)
+      rmSync(context, { recursive: true, force: true })
+    contexts.length = 0
+  })
+
+  function createContext(source: string) {
+    const context = realpathSync(mkdtempSync(path.join(tmpdir(), 'unplugin-runtime-external-')))
+    contexts.push(context)
+    writeFileSync(path.join(context, 'entry.js'), source)
+    return context
+  }
+
+  function writeRuntimePackage(context: string, name: string) {
+    const runtimePackage = path.join(context, 'node_modules', name)
+    mkdirSync(runtimePackage, { recursive: true })
+    writeFileSync(path.join(runtimePackage, 'index.js'), 'module.exports = { value: 42 }\n')
+  }
+
+  function compile(context: string, options: UnpluginOptions, config: Configuration = {}) {
+    return runWebpack({
+      context,
+      entry: './entry.js',
+      mode: 'development',
+      target: 'node',
+      externalsType: 'commonjs',
+      output: {
+        path: path.join(context, 'dist'),
+        filename: 'main.cjs',
+        library: { type: 'commonjs2' },
+      },
+      plugins: [
+        createUnplugin(() => options).webpack(),
+      ],
+      ...config,
+    })
+  }
+
+  it.each([false, true])('loads a runtime-only package when redirected: %s', async (redirect) => {
+    const context = createContext('module.exports = require("external-module")\n')
+    const target = redirect ? 'runtime-package' : 'external-module'
+    const load = vi.fn((_id: string) => undefined)
+    const transform = vi.fn((_code: string, _id: string) => undefined)
+    const resolveId = vi.fn((id: string) => id === 'external-module'
+      ? { id: target, external: true }
+      : null)
+    await compile(context, {
+      name: 'runtime-external',
+      resolveId,
+      load,
+      transform,
+    })
+    writeRuntimePackage(context, target)
+    expect(require(path.join(context, 'dist/main.cjs'))).toEqual({ value: 42 })
+    expect(resolveId.mock.calls.map(call => call[0]).filter(id => id === 'external-module')).toHaveLength(1)
+    expect(load.mock.calls.map(call => call[0])).not.toContain(target)
+    expect(transform.mock.calls.map(call => call[1])).not.toContain(target)
+  })
+
+  it('does not bundle an external file that exists during the build', async () => {
+    const context = createContext('module.exports = require("external-module")\n')
+    const target = path.join(context, 'runtime.cjs')
+    writeFileSync(target, 'module.exports = "build-time"\n')
+    await compile(context, {
+      name: 'existing-runtime-external',
+      resolveId: id => id === 'external-module'
+        ? { id: target, external: true }
+        : null,
+    })
+    writeFileSync(target, 'module.exports = "runtime"\n')
+    expect(require(path.join(context, 'dist/main.cjs'))).toBe('runtime')
+  })
+
+  it.each([false, true])('preserves runtime ESM imports when dynamic: %s', async (dynamic) => {
+    const context = createContext(dynamic
+      ? 'export const load = () => import("external-module")\n'
+      : 'import value from "external-module"; export default value\n')
+    await compile(context, {
+      name: 'esm-runtime-external',
+      resolveId: id => id === 'external-module'
+        ? { id: 'external-module', external: true }
+        : null,
+    }, {
+      experiments: { outputModule: true },
+      externalsType: 'module-import',
+      output: {
+        path: path.join(context, 'dist'),
+        filename: 'main.mjs',
+        library: { type: 'module' },
+        module: true,
+      },
+    })
+    const url = pathToFileURL(path.join(context, 'dist/main.mjs')).href
+    if (dynamic) {
+      const result = await import(url)
+      writeRuntimePackage(context, 'external-module')
+      expect((await result.load()).default).toEqual({ value: 42 })
+    }
+    else {
+      writeRuntimePackage(context, 'external-module')
+      expect((await import(url)).default).toEqual({ value: 42 })
+    }
+  })
+
+  it('preserves import attributes for a runtime JSON module', async () => {
+    const context = createContext('import value from "external-module" with { type: "json" }; export default value\n')
+    const target = path.join(context, 'runtime.json')
+    await compile(context, {
+      name: 'json-runtime-external',
+      resolveId: id => id === 'external-module'
+        ? { id: target, external: true }
+        : null,
+    }, {
+      experiments: { outputModule: true },
+      externalsType: 'module-import',
+      output: {
+        path: path.join(context, 'dist'),
+        filename: 'main.mjs',
+        library: { type: 'module' },
+        module: true,
+      },
+    })
+    writeFileSync(target, '{ "value": 42 }\n')
+    expect((await import(pathToFileURL(path.join(context, 'dist/main.mjs')).href)).default).toEqual({ value: 42 })
+  })
+
+  it('uses the configured global external type', async () => {
+    const context = createContext('module.exports = require("external-module")\n')
+    await compile(context, {
+      name: 'global-runtime-external',
+      resolveId: id => id === 'external-module'
+        ? { id: 'RuntimeDependency', external: true }
+        : null,
+    }, { target: 'web', externalsType: 'var' })
+    const module = { exports: {} }
+    runInNewContext(readFileSync(path.join(context, 'dist/main.cjs'), 'utf8'), {
+      module,
+      RuntimeDependency: { value: 42 },
+    })
+    expect(module.exports).toEqual({ value: 42 })
+  })
+
+  it('can load a virtual module with an id externalized by another importer', async () => {
+    const context = createContext('module.exports = [require("external-module"), require("./local.js")]\n')
+    writeFileSync(path.join(context, 'local.js'), 'module.exports = require("external-module")\n')
+    await compile(context, {
+      name: 'importer-specific-external',
+      resolveId(id, importer) {
+        if (id === 'external-module')
+          return { id, external: !importer?.endsWith('local.js') }
+      },
+      load: id => id === 'external-module'
+        ? 'module.exports = "virtual"'
+        : null,
+    }, {
+      resolve: { cacheWithContext: true },
+    })
+    writeRuntimePackage(context, 'external-module')
+    expect(require(path.join(context, 'dist/main.cjs'))).toEqual([
+      { value: 42 },
+      'virtual',
+    ])
   })
 })
