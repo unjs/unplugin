@@ -231,6 +231,60 @@ describe('esbuild hook results and filters', () => {
     }
   })
 
+  it.each([undefined, null])('loads original source for a resolved file in a plugin namespace when transform returns %s', async (transformResult) => {
+    const inspect = vi.fn()
+    const plugin = createUnplugin(() => ({
+      name: 'resolve-and-inspect',
+      resolveId(id) {
+        if (id === './dep.js')
+          return resolve(dir, 'dep.js')
+      },
+      transform: {
+        filter: { id: /dep\.js$/ },
+        handler(code) {
+          inspect(code)
+          this.warn('Inspected resolved file')
+          return transformResult
+        },
+      },
+    }))
+
+    const result = await buildWith(plugin.esbuild())
+
+    expect(inspect).toHaveBeenCalledWith(expect.stringContaining('ORIGINAL_DEP'))
+    expect(result.outputFiles[0].text).toContain('ORIGINAL_DEP')
+    expect(result.warnings.map(warning => warning.text)).toEqual(['Inspected resolved file'])
+  })
+
+  it('still yields for virtual modules owned by a downstream esbuild plugin', async () => {
+    const plugin = createUnplugin(() => ({
+      name: 'inspect-virtual',
+      transform: {
+        filter: { id: /virtual:empty/ },
+        handler() {},
+      },
+    }))
+    const downstreamVirtual: Plugin = {
+      name: 'downstream-virtual',
+      setup(build) {
+        build.onResolve({ filter: /^virtual:empty$/ }, args => ({
+          path: args.path,
+          namespace: 'downstream-virtual',
+        }))
+        build.onLoad({ filter: /.*/, namespace: 'downstream-virtual' }, () => ({
+          contents: 'console.log("FROM_DOWNSTREAM_VIRTUAL")',
+        }))
+      },
+    }
+
+    const result = await buildWith([
+      plugin.esbuild(),
+      downstreamVirtual,
+    ], 'virtual-entry.js')
+
+    expect(result.outputFiles[0].text).toContain('FROM_DOWNSTREAM_VIRTUAL')
+  })
+
   it('yields when transform returns an object without code', async () => {
     const customLoader = vi.fn(() => 'js' as const)
     const plugin = createUnplugin(() => ({

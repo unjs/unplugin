@@ -45,6 +45,7 @@ interface Loader {
   options?: OnLoadOptions
   onLoadCb?: Parameters<PluginBuild['onLoad']>[1]
   onTransformCb?: OnTransformCallback
+  loader?: NonNullable<UnpluginOptions['esbuild']>['loader']
 }
 
 export function getEsbuildPlugin<UserOptions = Record<string, never>>(
@@ -62,7 +63,9 @@ export function getEsbuildPlugin<UserOptions = Record<string, never>>(
       const loaders: Loader[] = []
 
       for (const plugin of plugins) {
-        const loader: Loader = {}
+        const loader: Loader = {
+          loader: plugin.esbuild?.loader,
+        }
         await setup(plugin)({
           ...build,
           onLoad(_options, callback) {
@@ -111,8 +114,11 @@ export function getEsbuildPlugin<UserOptions = Record<string, never>>(
           let { errors, warnings, watchFiles } = result ?? {}
           let fsContentsCache: string | undefined
           let fsContentsCached = false
+          let fsContentsFromDisk = false
+          let fallbackLoader: Loader['loader']
+          let transformRan = false
 
-          for (const { options, onTransformCb } of loaders) {
+          for (const { options, onTransformCb, loader } of loaders) {
             if (!checkFilter(options))
               continue
 
@@ -133,6 +139,7 @@ export function getEsbuildPlugin<UserOptions = Record<string, never>>(
                   try {
                     fsContentsCache = await fs.promises.readFile(args.path, 'utf8')
                     fsContentsCached = true
+                    fsContentsFromDisk = true
                     return fsContentsCache
                   }
                   catch (error) {
@@ -151,6 +158,10 @@ export function getEsbuildPlugin<UserOptions = Record<string, never>>(
               }
 
               const transformed = await onTransformCb(newArgs)
+              if (transformed) {
+                transformRan = true
+                fallbackLoader = loader
+              }
               if (transformed?.errors?.length) {
                 errors = [
                   ...(errors ?? []),
@@ -171,6 +182,16 @@ export function getEsbuildPlugin<UserOptions = Record<string, never>>(
               }
               if (transformed?.contents != null)
                 result = transformed
+            }
+          }
+
+          // esbuild only falls back to the file system in the `file` namespace,
+          // so modules resolved into a plugin namespace need their original source.
+          if (result?.contents == null && args.namespace !== 'file' && transformRan && fsContentsFromDisk) {
+            result = {
+              contents: fsContentsCache,
+              loader: unwrapLoader(fallbackLoader ?? guessLoader, fsContentsCache!, args.path),
+              resolveDir: path.dirname(args.path),
             }
           }
 
