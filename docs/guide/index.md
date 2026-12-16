@@ -254,6 +254,13 @@ export default defineConfig({
 
 :::
 
+In webpack, `buildStart` runs in the parallel `make` hook. An async
+`buildStart` can still be running when webpack starts resolving or
+transforming modules. If those hooks need async setup to finish first,
+register a `compiler.hooks.beforeCompile.tapPromise` callback in the
+plugin's `webpack(compiler)` hook. `beforeCompile` runs on the initial
+build and on watch rebuilds, before the compilation context is available.
+
 In Vite dev mode, `buildEnd` runs when the dev server closes. In webpack,
 it runs during compilation, including rebuilds in watch mode. For cleanup tied
 to a particular bundler's lifecycle, see [Bundler-Specific Logic](#bundler-specific-logic).
