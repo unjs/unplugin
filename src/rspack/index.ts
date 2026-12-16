@@ -136,10 +136,10 @@ function applyRspackPlugins(
               if (error == null)
                 error = normalizeMessage(msg)
               else
-                console.error(`unplugin/rspack: multiple errors returned from resolveId hook: ${msg}`)
+                console.error(`unplugin/rspack: multiple errors returned from resolveId hook: ${normalizeMessage(msg).message}`)
             },
             warn(msg) {
-              console.warn(`unplugin/rspack: warning from resolveId hook: ${msg}`)
+              console.warn(`unplugin/rspack: warning from resolveId hook: ${normalizeMessage(msg).message}`)
             },
           }
 

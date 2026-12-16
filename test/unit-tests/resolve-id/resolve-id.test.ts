@@ -190,4 +190,44 @@ describe('resolveId hook', () => {
       })).rejects.toThrow(/resolveId exploded/)
     }, 10_000)
   })
+
+  describe('warn and error log the text of a message object', () => {
+    function createMessagePlugin() {
+      return createUnpluginWithCallback(function (this: UnpluginContext) {
+        this.warn({ message: 'resolveId warning' })
+        this.error({ message: 'first resolveId error' })
+        this.error({ message: 'second resolveId error' })
+      })
+    }
+
+    it('webpack', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+      await expect(runWebpack({
+        entry: path.resolve(__dirname, 'test-src/entry.js'),
+        plugins: [
+          createMessagePlugin().webpack(),
+        ],
+      })).rejects.toThrow(/first resolveId error/)
+
+      expect(warn).toHaveBeenCalledWith('unplugin/webpack: warning from resolveId hook: resolveId warning')
+      expect(error).toHaveBeenCalledWith('unplugin/webpack: multiple errors returned from resolveId hook: second resolveId error')
+    }, 10_000)
+
+    it('rspack', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+      await expect(runRspack({
+        entry: path.resolve(__dirname, 'test-src/entry.js'),
+        plugins: [
+          createMessagePlugin().rspack(),
+        ],
+      })).rejects.toThrow(/first resolveId error/)
+
+      expect(warn).toHaveBeenCalledWith('unplugin/rspack: warning from resolveId hook: resolveId warning')
+      expect(error).toHaveBeenCalledWith('unplugin/rspack: multiple errors returned from resolveId hook: second resolveId error')
+    }, 10_000)
+  })
 })

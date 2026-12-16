@@ -163,10 +163,10 @@ export function getWebpackPlugin<UserOptions = Record<string, never>>(
                           if (error == null)
                             error = normalizeMessage(msg)
                           else
-                            console.error(`unplugin/webpack: multiple errors returned from resolveId hook: ${msg}`)
+                            console.error(`unplugin/webpack: multiple errors returned from resolveId hook: ${normalizeMessage(msg).message}`)
                         },
                         warn(msg) {
-                          console.warn(`unplugin/webpack: warning from resolveId hook: ${msg}`)
+                          console.warn(`unplugin/webpack: warning from resolveId hook: ${normalizeMessage(msg).message}`)
                         },
                       }
 
