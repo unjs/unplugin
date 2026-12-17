@@ -52,7 +52,9 @@ export function createBuildFileSystem(input?: InputFileSystem | null): UnpluginF
     },
     async lstat(path) {
       if (input) {
-        const lstat = input.lstat ?? input.stat
+        const lstat = input.lstat
+        if (!lstat)
+          throw new Error('The input filesystem does not support lstat')
         return callbackResult<UnpluginFileStats>(done => lstat.call(input, path, done))
       }
       return (await import('node:fs/promises')).lstat(path)

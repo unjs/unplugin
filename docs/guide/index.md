@@ -366,7 +366,7 @@ const plugin = createUnplugin(() => ({
 | Context                                                                               | Rollup | Vite | webpack | esbuild | Rspack | Rsbuild | Farm | Rolldown | Bun |
 | ------------------------------------------------------------------------------------- | :----: | :--: | :-----: | :-----: | :----: | :-----: | :--: | :------: | :-: |
 | [`this.parse`](https://rollupjs.org/plugin-development/#this-parse)<sup>1</sup>       |   ✅   |  ✅  |   ✅    |   ✅    |   ✅   |   ✅    |  ✅  |    ✅    | ✅  |
-| [`this.fs`](https://rollupjs.org/plugin-development/#this-fs)<sup>3</sup>               |   ✅   |  ✅  |   ✅    |   ✅    |   ✅   |   ✅    |  ✅  |    ✅    | ✅  |
+| [`this.fs`](https://rollupjs.org/plugin-development/#this-fs)<sup>3</sup>             |   ✅   |  ✅  |   ✅    |   ✅    |   ✅   |   ✅    |  ✅  |    ✅    | ✅  |
 | [`this.addWatchFile`](https://rollupjs.org/plugin-development/#this-addwatchfile)     |   ✅   |  ✅  |   ✅    |   ❌    |   ✅   |   ✅    |  ✅  |    ✅    | ✅  |
 | [`this.emitFile`](https://rollupjs.org/plugin-development/#this-emitfile)<sup>2</sup> |   ✅   |  ✅  |   ✅    |   ✅    |   ✅   |   ✅    |  ✅  |    ✅    | ✅  |
 | [`this.getWatchFiles`](https://rollupjs.org/plugin-development/#this-getwatchfiles)   |   ✅   |  ✅  |   ✅    |   ❌    |   ✅   |   ✅    |  ✅  |    ✅    | ✅  |
@@ -377,7 +377,7 @@ const plugin = createUnplugin(() => ({
 
 1. For bundlers other than Rollup, Rolldown, or Vite, `setParseImpl` must be called to manually provide a parser implementation. Parsers such as [Acorn](https://github.com/acornjs/acorn), [Babel](https://babeljs.io/), or [Oxc](https://oxc.rs/) can be used.
 2. Currently, [`this.emitFile`](https://rollupjs.org/plugin-development/#thisemitfile) only supports the `EmittedAsset` variant.
-3. `this.fs.readFile`, `stat` and `lstat` accept string paths and return promises. Use `readFile(path, 'utf8')` for text or omit the encoding for bytes. Unplugin uses the bundler's input filesystem when available, including webpack and Rspack's virtual filesystems. On bundlers without a filesystem API, including unloader, filesystem access loads `node:fs/promises` when first used.
+3. `this.fs.readFile`, `stat` and `lstat` accept string paths and return promises. Use `readFile(path, 'utf8')` for text or omit the encoding for bytes. Unplugin uses the bundler's input filesystem when available, including webpack and Rspack's virtual filesystems. If that filesystem does not support `lstat`, the call rejects. On bundlers without a filesystem API, including unloader, filesystem access loads `node:fs/promises` when first used.
 
 :::
 
