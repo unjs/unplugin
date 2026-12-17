@@ -4,6 +4,7 @@ import { Buffer } from 'node:buffer'
 import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
 import process from 'node:process'
+import { createBuildFileSystem } from '../utils/fs'
 import { parse } from '../utils/parse'
 
 interface ContextOptions {
@@ -34,6 +35,7 @@ export function getSource(fileSource: string | Uint8Array): sources.RawSource {
 
 export function createBuildContext(options: ContextOptions, compiler: Compiler, compilation?: Compilation, loaderContext?: LoaderContext<{ unpluginName: string }>, inputSourceMap?: any): UnpluginBuildContext {
   return {
+    fs: createBuildFileSystem(loaderContext?.fs ?? compiler?.inputFileSystem),
     parse,
     addWatchFile(id) {
       options.addWatchFile(resolve(process.cwd(), id))

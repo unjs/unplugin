@@ -60,11 +60,29 @@ export type NativeBuildContext
     | { framework: 'bun', build: BunPluginBuilder }
 
 export interface UnpluginBuildContext {
+  fs: UnpluginFileSystem
   addWatchFile: (id: string) => void
   emitFile: (emittedFile: EmittedAsset) => void
   getWatchFiles: () => string[]
   parse: (input: string, options?: any) => any
   getNativeBuildContext?: (() => NativeBuildContext) | undefined
+}
+
+/** The file information available across supported bundlers. */
+export interface UnpluginFileStats {
+  isFile: () => boolean
+  isDirectory: () => boolean
+  isSymbolicLink: () => boolean
+}
+
+/** Filesystem access through the current bundler's input filesystem. */
+export interface UnpluginFileSystem {
+  readFile: {
+    (path: string): Promise<Uint8Array>
+    (path: string, encoding: 'utf8'): Promise<string>
+  }
+  stat: (path: string) => Promise<UnpluginFileStats>
+  lstat: (path: string) => Promise<UnpluginFileStats>
 }
 
 export type StringOrRegExp = string | RegExp
@@ -95,6 +113,7 @@ export interface HookFnMap {
   // Build Hooks
   buildStart: (this: UnpluginBuildContext) => Thenable<void>
   buildEnd: (this: UnpluginBuildContext) => Thenable<void>
+  watchChange: (this: UnpluginBuildContext, id: string, change: { event: 'create' | 'update' | 'delete' }) => void
 
   transform: (this: UnpluginBuildContext & UnpluginContext, code: string, id: string) => Thenable<TransformResult>
   load: (this: UnpluginBuildContext & UnpluginContext, id: string) => Thenable<TransformResult>
@@ -120,7 +139,7 @@ export interface UnpluginOptions {
   resolveId?: Hook<HookFnMap['resolveId'], ResolveIdHookFilter | TopLevelFilterExpression[]> | undefined
   writeBundle?: HookFnMap['writeBundle'] | undefined
 
-  watchChange?: ((this: UnpluginBuildContext, id: string, change: { event: 'create' | 'update' | 'delete' }) => void) | undefined
+  watchChange?: HookFnMap['watchChange'] | undefined
 
   /**
    * Custom predicate function to filter modules to be loaded.

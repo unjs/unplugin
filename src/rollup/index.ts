@@ -1,6 +1,8 @@
-import type { Hook, HookFnMap, RollupPlugin, UnpluginContextMeta, UnpluginFactory, UnpluginInstance, UnpluginOptions } from '../types'
+import type { RollupFsModule } from 'rollup'
+import type { Hook, HookFnMap, RollupPlugin, UnpluginBuildContext, UnpluginContextMeta, UnpluginFactory, UnpluginInstance, UnpluginOptions } from '../types'
 import { version as unpluginVersion } from '../../package.json'
 import { normalizeObjectHook } from '../utils/filter'
+import { nodeFileSystem } from '../utils/fs'
 import { toArray } from '../utils/general'
 
 export function getRollupPlugin<UserOptions = Record<string, never>, Nested extends boolean = boolean>(
@@ -114,7 +116,37 @@ export function toRollupPlugin(
     return buildStartHandler?.apply(this, args)
   })
 
+  for (const name of [
+    'buildStart',
+    'buildEnd',
+    'resolveId',
+    'load',
+    'transform',
+    'watchChange',
+  ] as const)
+    wrapFileSystemHook(name)
+
   return plugin as RollupPlugin
+
+  function wrapFileSystemHook<K extends keyof HookFnMap>(name: K) {
+    const hook = plugin[name] as Hook<HookFnMap[K], any> | undefined
+    if (!hook)
+      return
+    const handler = (typeof hook === 'object'
+      ? hook.handler
+      : hook) as (this: UnpluginBuildContext, ...args: any[]) => unknown
+    replaceHookHandler(name, hook, function (this: Omit<UnpluginBuildContext, 'fs'> & { fs?: RollupFsModule }, ...args: any[]) {
+      // Older Rollup and Vite versions, and unloader, may lack a native fs.
+      const context = this && withNativeReceiver(this, {
+        fs: {
+          value: this.fs
+            ? adaptNativeFileSystem(this.fs)
+            : nodeFileSystem,
+        },
+      })
+      return handler.apply(context as unknown as UnpluginBuildContext, args)
+    } as HookFnMap[K])
+  }
 
   function replaceHookHandler<K extends keyof HookFnMap>(
     name: K,
@@ -128,6 +160,34 @@ export function toRollupPlugin(
       plugin[name] = handler as any
     }
   }
+}
+
+function adaptNativeFileSystem(input: RollupFsModule) {
+  return withNativeReceiver(input, {
+    readFile: {
+      value(path: string, options?: 'utf8' | Parameters<RollupFsModule['readFile']>[1]) {
+        return input.readFile(path, options === 'utf8'
+          ? { encoding: 'utf8' }
+          : options)
+      },
+    },
+  })
+}
+
+function withNativeReceiver<T extends object>(native: T, properties: PropertyDescriptorMap): T {
+  const overlay: T = Object.create(native, properties)
+  return new Proxy(overlay, {
+    get(target, key) {
+      if (Object.hasOwn(target, key))
+        return Reflect.get(target, key)
+
+      // Some bundler methods and getters track state on the original context.
+      const value = Reflect.get(native, key, native)
+      return typeof value === 'function'
+        ? value.bind(native)
+        : value
+    },
+  })
 }
 
 function supportNativeFilter(context: any, framework: 'rollup' | 'rolldown' | 'vite' | 'unloader', hook: Hook<HookFnMap[keyof HookFnMap], any>) {
