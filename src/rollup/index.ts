@@ -1,6 +1,7 @@
-import type { Hook, HookFnMap, RollupPlugin, UnpluginContextMeta, UnpluginFactory, UnpluginInstance, UnpluginOptions } from '../types'
+import type { Hook, HookFnMap, RollupPlugin, UnpluginBuildContext, UnpluginContextMeta, UnpluginFactory, UnpluginInstance, UnpluginOptions } from '../types'
 import { version as unpluginVersion } from '../../package.json'
 import { normalizeObjectHook } from '../utils/filter'
+import { nodeFileSystem } from '../utils/fs'
 import { toArray } from '../utils/general'
 
 export function getRollupPlugin<UserOptions = Record<string, never>, Nested extends boolean = boolean>(
@@ -114,7 +115,35 @@ export function toRollupPlugin(
     return buildStartHandler?.apply(this, args)
   })
 
+  for (const name of [
+    'buildStart',
+    'buildEnd',
+    'resolveId',
+    'load',
+    'transform',
+    'watchChange',
+  ] as const)
+    wrapFileSystemHook(name)
+
   return plugin as RollupPlugin
+
+  function wrapFileSystemHook<K extends keyof HookFnMap>(name: K) {
+    const hook = plugin[name] as Hook<HookFnMap[K], any> | undefined
+    if (!hook)
+      return
+    const handler = (typeof hook === 'object'
+      ? hook.handler
+      : hook) as (this: UnpluginBuildContext, ...args: any[]) => unknown
+    replaceHookHandler(name, hook, function (this: UnpluginBuildContext, ...args: any[]) {
+      // Older Rollup and Vite versions, and unloader, may lack a native fs.
+      const context = !this || this.fs
+        ? this
+        : Object.create(this, {
+            fs: { value: nodeFileSystem },
+          })
+      return handler.apply(context, args)
+    } as HookFnMap[K])
+  }
 
   function replaceHookHandler<K extends keyof HookFnMap>(
     name: K,

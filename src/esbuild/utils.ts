@@ -7,6 +7,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import remapping from '@jridgewell/remapping'
+import { nodeFileSystem } from '../utils/fs'
 import { parse } from '../utils/parse'
 
 const ExtToLoader: Record<string, Loader> = {
@@ -135,6 +136,7 @@ export function combineSourcemaps(
 export function createBuildContext(build: PluginBuild): UnpluginBuildContext {
   const { initialOptions } = build
   return {
+    fs: nodeFileSystem,
     parse,
     addWatchFile() {
       throw new Error('unplugin/esbuild: addWatchFile outside supported hooks (resolveId, load, transform)')
